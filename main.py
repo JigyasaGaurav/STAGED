@@ -33,8 +33,14 @@ def _compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare}
-ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
+def _tracker(cfg, run_dir):
+    from src.tracker.build import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare, "tracker": _tracker}
+ANALYSIS_TASKS = {"summarize", "compare", "tracker"}  # never create a run dir
 
 
 def main(argv: list[str] | None = None) -> None:
