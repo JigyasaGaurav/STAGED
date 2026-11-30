@@ -41,7 +41,10 @@ class BlockPCG:
         M: Preconditioner,
         work: WorkCounter,
         X0: np.ndarray | None = None,
+        radau_mu: float | None = None,
     ) -> None:
+        """radau_mu: a certified lower bound on lambda_min(M^{-1/2} A M^{-1/2}). If given,
+        track the Gauss-Radau upper bound on the energy error ||x* - x_k||_A^2 per column."""
         self.A, self.M, self.work = A, M, work
         n, m = B.shape
         self.X = np.zeros((n, m)) if X0 is None else X0.copy()  # (n, m)
@@ -58,6 +61,13 @@ class BlockPCG:
         # iterations only drive rho and p^T A p toward underflow (0/0 in alpha).
         self.rho_stop = self.rho * self.RHO_FLOOR
         self.done = self.rho <= 0.0
+        # Gauss-Radau (prescribed node mu below the spectrum) via the CG coefficients
+        # (Meurant and Tichy): ||x* - x_k||_A^2 <= gamma_k * rho_k with gamma_0 = 1/mu,
+        # gamma_{k+1} = (gamma_k - alpha_k) / (mu (gamma_k - alpha_k) + beta_{k+1}).
+        # Exact-arithmetic bound; late iterations can lose it numerically, so a column whose
+        # gamma becomes non-finite or non-positive is marked NaN and callers fall back.
+        self.radau_mu = radau_mu
+        self.gamma = np.full(m, np.nan if radau_mu is None else 1.0 / radau_mu)
 
     @property
     def state_bytes(self) -> int:
@@ -83,11 +93,22 @@ class BlockPCG:
             self.work.precond_applies += c.size
             rho_new = np.einsum("ij,ij->j", self.R[:, c], Z)
             beta = np.divide(rho_new, self.rho[c], out=np.zeros_like(rho_new), where=rho_new > 0)
+            if self.radau_mu is not None:
+                g = self.gamma[c] - alpha  # (|c|,)
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    g = g / (self.radau_mu * g + beta)
+                g[~np.isfinite(g) | (g <= 0)] = np.nan
+                self.gamma[c] = g
             self.Z[:, c] = Z
             self.P[:, c] = Z + beta * P
             self.rho[c] = rho_new
             self.iters[c] += 1
             self.done[c] |= rho_new <= self.rho_stop[c]
+
+    def energy_upper(self, cols: np.ndarray) -> np.ndarray:
+        """Gauss-Radau bound on ||x* - x||_A^2 for the given columns; inf where unavailable."""
+        ub = self.gamma[cols] * self.rho[cols]  # (|cols|,)
+        return np.where(np.isfinite(ub), ub, np.inf)
 
     def true_residual(self, cols: np.ndarray, B: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Recompute r = b - A x for the given columns (counted as check work).

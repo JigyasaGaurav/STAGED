@@ -14,12 +14,19 @@ class Preconditioner(Protocol):
 
     def apply(self, R: np.ndarray) -> np.ndarray: ...
 
+    def spectral_floor(self, lam_floor: float) -> float:
+        """Certified lower bound on lambda_min(M^-1/2 A M^-1/2) given lambda_min(A) >= floor."""
+        ...
+
 
 class Identity:
     name = "none"
 
     def apply(self, R: np.ndarray) -> np.ndarray:
         return R.copy()
+
+    def spectral_floor(self, lam_floor: float) -> float:
+        return lam_floor
 
 
 class Jacobi:
@@ -32,6 +39,10 @@ class Jacobi:
 
     def apply(self, R: np.ndarray) -> np.ndarray:
         return self.inv_diag[:, None] * R  # (n, k)
+
+    def spectral_floor(self, lam_floor: float) -> float:
+        # Rayleigh quotient: v^T A v / v^T D v >= lam_floor |v|^2 / (max_j D_jj |v|^2).
+        return lam_floor * float(self.inv_diag.min())
 
 
 class SSOR:
@@ -57,6 +68,9 @@ class SSOR:
         y = self.d[:, None] * y
         z = spsolve_triangular(self.upper, y, lower=False)
         return self.omega * (2.0 - self.omega) * z
+
+    def spectral_floor(self, lam_floor: float) -> float:
+        raise NotImplementedError("no certified spectral floor for SSOR-preconditioned CG yet")
 
 
 def build_preconditioner(cfg: dict[str, Any], A: sp.csr_matrix) -> Preconditioner:

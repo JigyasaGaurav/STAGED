@@ -158,9 +158,31 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     eps_abs, eps_rel = float(cfg["eps_abs"]), float(cfg["eps_rel"])
     work = WorkCounter()
     E = _unit_rhs(n, cand)
-    solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work)
+    M = build_preconditioner(cfg["precond"], prob.A)
+    # bound: residual (||r||/lam radii) | radau (Gauss-Radau energy bound, numerator and
+    # denominator) | radau_denominator (ablation: energy bound in the denominator only).
+    bound = cfg.get("bound", "residual")
+    if bound not in {"residual", "radau", "radau_denominator"}:
+        raise ValueError(f"unknown bound: {bound}")
+    use_radau = bound != "residual"
+    if use_radau and cfg.get("diag_bound", "quadratic") != "quadratic":
+        raise ValueError("Gauss-Radau energy bounds need diag_bound=quadratic")
+    safety = float(cfg.get("radau_mu_safety", 1.0))
+    if not 0.0 < safety <= 1.0:
+        raise ValueError("radau_mu_safety must be in (0, 1]; above 1 breaks the certificate")
+    # The spectral floor is only needed (and only defined) for the Gauss-Radau modes.
+    mu = M.spectral_floor(prob.lam_floor) * safety if use_radau else None
+    # Drift guard: gamma*rho comes from the CG recurrence, which can drift from the true
+    # residual late in the iteration. Columns whose recursive and true residuals differ by
+    # more than drift_tol (relative) fall back to the residual bound for that checkpoint.
+    drift_tol = float(cfg.get("radau_drift_tol", 1e-3))
+    eta = float(cfg.get("radau_eta", 1e-6))
+    if eta < 0:
+        raise ValueError("radau_eta must be >= 0")
+    solver = BlockPCG(prob.A, E, M, work, radau_mu=mu)
     A_diag = prob.A.diagonal()
     lo, hi = np.zeros(m), np.full(m, np.inf)
+    fell_back = np.zeros(m, dtype=bool)  # columns that used the residual fallback at least once
     active = np.ones(m, dtype=bool)
     trace: list[dict[str, Any]] = []
     status = "cap_unresolved"
@@ -168,9 +190,24 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         act = np.flatnonzero(active)
         solver.step(act, chunk)
         AX, Rres = solver.true_residual(act, E[:, act])
+        energy_ub = None
+        if use_radau:
+            # gamma*rho bounds the energy of A^{-1} r_rec; the true error is A^{-1} r_true with
+            # r_true = r_rec + delta, and ||A^{-1} delta||_A <= ||delta|| / sqrt(lam). Adding that
+            # term keeps the bound valid after CG stagnates (recursive rho keeps falling while
+            # the true error does not). (1 + eta) absorbs rounding in the near-tight regime.
+            true_norm = np.linalg.norm(Rres, axis=0)
+            drift = np.linalg.norm(Rres - solver.R[:, act], axis=0)  # (|act|,) = ||delta||
+            radau = solver.energy_upper(act)  # (|act|,), inf where gamma is unusable
+            energy_ub = (1.0 + eta) * (np.sqrt(radau) + drift / np.sqrt(prob.lam_floor)) ** 2
+            bad = ~np.isfinite(energy_ub) | (drift > drift_tol * np.maximum(true_norm, 1e-300))
+            energy_ub = np.where(bad, np.inf, energy_ub)
+            fell_back[act[bad]] = True
         l_new, h_new = score_intervals(
             solver.X[:, act], AX, Rres, cand[act], prob.targets, A_diag,
             prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
+            energy_ub=energy_ub,
+            energy_use="denominator" if bound == "radau_denominator" else "both",
         )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
         hi[act] = np.minimum(hi[act], h_new)
@@ -206,6 +243,9 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         peak_state_bytes=solver.state_bytes,
         extra={
             "final_gap": float(gap),
+            "bound": bound,
+            "radau_mu": float(mu) if bound != "residual" else None,
+            "radau_fallbacks": int(fell_back.sum()),  # unique columns
             "n_active_final": int(active.sum()),
             "iters_max": int(solver.iters.max()),
             "trace": trace,
