@@ -1,0 +1,9 @@
+# Main sweep, symmetrized k-NN geometric graphs (irregular degree, harder for ordering).
+base: _base.yaml
+output: {exp_name: sweep_knn}
+problem:
+  graph: {kind: knn, n: 256, k: 8, lengthscale_factor: 1.0}
+sweep:
+  graph.n: [256, 1024, 4096]
+  gp.tau: [1.0, 0.2, 0.05]
+  targets.kind: [all, region]

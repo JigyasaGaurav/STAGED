@@ -1,0 +1,4 @@
+# uv run python main.py --config configs/analysis/summarize.yaml run_dir=<results/...>
+task: summarize
+run_dir: ???
+plots: true

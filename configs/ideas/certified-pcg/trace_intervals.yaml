@@ -1,0 +1,13 @@
+# Interval-shrinkage trace for the figure (two leading intervals and survivors vs work).
+base: _base.yaml
+output: {exp_name: trace_intervals}
+seeds: [3407]
+save_traces: true
+problem:
+  graph: {kind: grid, side: 32, weight_low: 0.5, weight_high: 1.5}
+sweep:
+  gp.tau: [1.0, 0.05]
+  targets.kind: [all, region]
+methods:
+  - {name: adaptive, type: adaptive, chunk: 1, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: jacobi}, trace: true}

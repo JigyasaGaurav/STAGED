@@ -1,0 +1,15 @@
+# Preconditioner (Jacobi vs SSOR) and checkpoint chunk size for the adaptive rule, n = 1024.
+base: _base.yaml
+output: {exp_name: ablation_adaptive}
+problem:
+  graph: {kind: grid, side: 32, weight_low: 0.5, weight_high: 1.5}
+sweep:
+  gp.tau: [1.0, 0.05]
+  targets.kind: [all, region]
+methods:
+  - {name: uniform_1e-4_jacobi, type: uniform_pcg, tol: 1.0e-4, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: uniform_1e-4_ssor, type: uniform_pcg, tol: 1.0e-4, max_iters: 5000, precond: {kind: ssor, omega: 1.2}}
+  - {name: adaptive_c1_jacobi, type: adaptive, chunk: 1, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, precond: {kind: jacobi}}
+  - {name: adaptive_c4_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, precond: {kind: jacobi}}
+  - {name: adaptive_c16_jacobi, type: adaptive, chunk: 16, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, precond: {kind: jacobi}}
+  - {name: adaptive_c4_ssor, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, precond: {kind: ssor, omega: 1.2}}
