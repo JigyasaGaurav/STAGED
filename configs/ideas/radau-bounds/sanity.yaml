@@ -1,0 +1,8 @@
+# Sanity: small grid, one seed, trace on; radau must certify the same winner with no fallbacks.
+base: _base.yaml
+output: {exp_name: sanity}
+seeds: [3407]
+problem:
+  graph: {kind: grid, side: 16, weight_low: 0.5, weight_high: 1.5}
+sweep:
+  gp.tau: [0.05, 1.0]

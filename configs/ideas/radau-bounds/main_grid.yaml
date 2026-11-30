@@ -1,0 +1,8 @@
+base: _base.yaml
+output: {exp_name: main_grid}
+problem:
+  graph: {kind: grid, side: 32, weight_low: 0.5, weight_high: 1.5}
+sweep:
+  graph.side: [32, 64]
+  gp.tau: [0.05, 0.2, 1.0]
+  targets.kind: [all, region]
