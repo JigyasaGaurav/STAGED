@@ -1,0 +1,44 @@
+# Reproduces the scale of the course-proposal pilot (12x12 weighted grid, all targets),
+# with random weights/observations per seed instead of the pilot's fixed pattern.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 1
+save_traces: false
+
+output:
+  root: results
+  idea: certified-pcg
+  exp_name: pilot_grid12
+
+problem:
+  graph: {kind: grid, side: 12, weight_low: 0.7, weight_high: 1.85}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 3}
+  pool: {kind: all}
+  targets: {kind: all}
+
+sweep:
+  gp.tau: [1.0, 0.2, 0.05]
+
+direct: {name: direct_lu, ordering: MMD_AT_PLUS_A, batch: 256}
+
+methods:
+  - {name: uniform_1e-4, type: uniform_pcg, tol: 1.0e-4, max_iters: 2000, precond: {kind: jacobi}}
+  - {name: uniform_1e-6, type: uniform_pcg, tol: 1.0e-6, max_iters: 2000, precond: {kind: jacobi}}
+  - {name: uniform_1e-8, type: uniform_pcg, tol: 1.0e-8, max_iters: 2000, precond: {kind: jacobi}}
+  - {name: fixed_10, type: fixed_budget, iters: 10, precond: {kind: jacobi}}
+  - name: adaptive
+    type: adaptive
+    chunk: 4
+    max_iters: 2000
+    eps_abs: 0.0
+    eps_rel: 1.0e-9
+    diag_bound: quadratic
+    precond: {kind: jacobi}
+  - name: adaptive_radius
+    type: adaptive
+    chunk: 4
+    max_iters: 2000
+    eps_abs: 0.0
+    eps_rel: 1.0e-9
+    diag_bound: radius
+    precond: {kind: jacobi}
