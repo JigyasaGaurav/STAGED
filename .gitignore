@@ -1,0 +1,23 @@
+# agent config and private material (never committed)
+.claude/
+INSTRUCTIONS.md
+MEMORY.md
+user_profile.md
+resources/
+
+# experiment outputs
+results/
+runs/
+checkpoints/
+*.pt
+*.ckpt
+*.npz
+
+# env
+.venv/
+.env
+.env.*
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
