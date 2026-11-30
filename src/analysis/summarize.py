@@ -12,14 +12,27 @@ from typing import Any
 
 import numpy as np
 
+from src.analysis.plots import interval_trace, work_vs_error
 from src.utils.io import write_json
 
-NUMERIC = ["matvecs", "check_matvecs", "wall_seconds", "regret", "rel_regret", "true_rel_gap"]
+NUMERIC = [
+    "matvecs",
+    "work_equiv",
+    "check_matvecs",
+    "wall_seconds",
+    "regret",
+    "rel_regret",
+    "true_rel_gap",
+]
 
 
 def load_records(run_dir: Path) -> list[dict[str, Any]]:
-    with (run_dir / "metrics.jsonl").open() as f:
-        return [json.loads(line) for line in f]
+    """Read metrics.jsonl or every per-shard metrics_<shard>.jsonl in the run dir."""
+    records: list[dict[str, Any]] = []
+    for path in sorted(run_dir.glob("metrics*.jsonl")):
+        with path.open() as f:
+            records.extend(json.loads(line) for line in f)
+    return records
 
 
 def aggregate(records: list[dict[str, Any]], sweep_keys: list[str]) -> list[dict[str, Any]]:
@@ -42,7 +55,18 @@ def aggregate(records: list[dict[str, Any]], sweep_keys: list[str]) -> list[dict
 
 
 def to_markdown(rows: list[dict[str, Any]], sweep_keys: list[str]) -> str:
-    head = [*sweep_keys, "step", "method", "n", "matvecs", "rel_regret", "best", "wall_s", "status"]
+    head = [
+        *sweep_keys,
+        "step",
+        "method",
+        "n",
+        "matvecs",
+        "work_equiv",
+        "rel_regret",
+        "best",
+        "wall_s",
+        "status",
+    ]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         cells = [str(r[k]) for k in sweep_keys] + [
@@ -50,6 +74,7 @@ def to_markdown(rows: list[dict[str, Any]], sweep_keys: list[str]) -> str:
             r["method"],
             str(r["n_runs"]),
             f"{r['matvecs_mean']:.0f} ± {r['matvecs_std']:.0f}",
+            f"{r.get('work_equiv_mean', float('nan')):.0f}",
             f"{r['rel_regret_mean']:.2e} ± {r['rel_regret_std']:.1e}",
             f"{r['best_rate']:.2f}",
             f"{r['wall_seconds_mean']:.3f}",
@@ -63,7 +88,11 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     run_dir = Path(cfg["run_dir"]) if run_dir is None else run_dir
     run_cfg = json.loads((run_dir / "cfg.json").read_text())
     sweep_keys = list((run_cfg.get("sweep") or {}).keys())
-    rows = aggregate(load_records(run_dir), sweep_keys)
+    records = load_records(run_dir)
+    rows = aggregate(records, sweep_keys)
+    if cfg.get("plots", True):
+        work_vs_error(records, run_cfg, run_dir)
+        interval_trace(records, run_cfg, run_dir)
     write_json(run_dir / "summary.json", rows)
     (run_dir / "summary.md").write_text(to_markdown(rows, sweep_keys))
     print((run_dir / "summary.md").read_text())

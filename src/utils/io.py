@@ -33,8 +33,15 @@ def make_run_dir(cfg: dict[str, Any]) -> Path:
     """Create `results/<idea>/<YYYYMMDD>/<exp_name>/` and save the resolved config.
 
     Never reuses a directory: a numeric suffix is appended if the name already exists.
+    If `output.run_dir` is set (sharded launches), that existing directory is used as is;
+    the launcher already wrote its cfg.json, and each shard saves `cfg_<shard>.json`.
     """
     out = cfg["output"]
+    if out.get("run_dir"):
+        run_dir = Path(out["run_dir"])
+        run_dir.mkdir(parents=True, exist_ok=True)
+        write_json(run_dir / f"cfg_{out['shard']}.json", {**cfg, "_git_commit": git_commit()})
+        return run_dir
     base = Path(out.get("root", "results")) / out["idea"] / dt.date.today().strftime("%Y%m%d")
     run_dir = base / out["exp_name"]
     k = 1

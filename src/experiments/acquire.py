@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,15 @@ import numpy as np
 from src.acquisition.selectors import SELECTORS, select_direct
 from src.gp.model import build_problem
 from src.utils.io import append_jsonl, seed_everything, write_json
+
+
+def _completed(metrics: Path) -> set[tuple[int, int]]:
+    """(point, seed) pairs already written. Points are written in one block at the end,
+    so a crash mid-point leaves nothing behind for it and the point simply reruns."""
+    if not metrics.exists():
+        return set()
+    with metrics.open() as f:
+        return {(r["point"], r["seed"]) for r in map(json.loads, f) if r.get("step") == 0}
 
 
 def _set(d: dict[str, Any], dotted: str, value: Any) -> None:
@@ -55,14 +65,20 @@ def _score_stats(g: np.ndarray, cand: np.ndarray, chosen: int) -> dict[str, floa
 
 
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
-    metrics = run_dir / "metrics.jsonl"
+    shard = cfg["output"].get("shard")
+    metrics = run_dir / (f"metrics_{shard}.jsonl" if shard else "metrics.jsonl")
+    done = _completed(metrics)
     seeds = [int(s) for s in cfg["seeds"]]
     n_steps = int(cfg.get("greedy_steps", 1))
     points = sweep_points(cfg)
     t_start = time.perf_counter()
     for pi, point in enumerate(points):
         for seed in seeds:
+            if (pi, seed) in done:
+                print(f"skip point {pi} seed {seed} (already in {metrics.name})", flush=True)
+                continue
             rng = seed_everything(seed)
+            block: list[dict[str, Any]] = []
             prob = build_problem(point["problem"], rng)
             base = {
                 "point": pi, **point["params"], "seed": seed, "n": prob.n,
@@ -72,22 +88,22 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             for step in range(n_steps):
                 ref, g = select_direct(prob, cfg["direct"])
                 rec = {**base, "step": step, "n_candidates": int(prob.candidates.size)}
-                append_jsonl(
-                    metrics,
-                    {**rec, **ref.as_record(), **_score_stats(g, prob.candidates, ref.chosen)},
+                block.append(
+                    {**rec, **ref.as_record(), **_score_stats(g, prob.candidates, ref.chosen)}
                 )
                 for mcfg in cfg["methods"]:
                     sel = SELECTORS[mcfg["type"]](prob, mcfg)
                     out = sel.as_record()
                     if not cfg.get("save_traces", False):
                         out.pop("trace", None)
-                    append_jsonl(
-                        metrics, {**rec, **out, **_score_stats(g, prob.candidates, sel.chosen)}
-                    )
+                    block.append({**rec, **out, **_score_stats(g, prob.candidates, sel.chosen)})
                 prob = prob.observe(ref.chosen)
+            for r in block:  # one block per (point, seed): resume never sees half a point
+                append_jsonl(metrics, r)
             print(
                 f"[{time.perf_counter() - t_start:7.1f}s] point {pi + 1}/{len(points)} "
                 f"{point['params']} seed {seed} done",
                 flush=True,
             )
-    write_json(run_dir / "done.json", {"seconds": time.perf_counter() - t_start})
+    done_name = f"done_{shard}.json" if shard else "done.json"
+    write_json(run_dir / done_name, {"seconds": time.perf_counter() - t_start})

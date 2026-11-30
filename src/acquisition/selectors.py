@@ -45,6 +45,18 @@ class Selection:
         }
 
 
+# Cost of one single-column preconditioner application in sparse-matvec equivalents.
+# Jacobi is a diagonal scale. SSOR is two triangular solves that together touch every
+# nonzero of A once, about the cost of one matvec.
+PRECOND_MATVEC_COST = {"none": 0.0, "jacobi": 0.0, "ssor": 1.0}
+
+
+def _with_equiv(work: WorkCounter, precond_kind: str) -> dict[str, float]:
+    d: dict[str, float] = dict(work.as_dict())
+    d["work_equiv"] = work.matvecs + PRECOND_MATVEC_COST[precond_kind] * work.precond_applies
+    return d
+
+
 def _unit_rhs(n: int, cand: np.ndarray) -> np.ndarray:
     E = np.zeros((n, cand.size))  # (n, m)
     E[cand, np.arange(cand.size)] = 1.0
@@ -63,7 +75,7 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
         chosen=int(prob.candidates[np.argmax(g)]),
         status="exact",
         wall_seconds=wall,
-        work={"matvecs": 0, "check_matvecs": 0, "precond_applies": 0},
+        work={"matvecs": 0, "check_matvecs": 0, "precond_applies": 0, "work_equiv": 0.0},
         peak_state_bytes=fac.factor_nnz * 12 + int(cfg["batch"]) * prob.n * 8,
         extra={
             "factor_nnz": fac.factor_nnz,
@@ -102,7 +114,7 @@ def select_uniform(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         chosen=int(cand[np.argmax(g)]),
         status="converged" if capped == 0 else "cap_partial",
         wall_seconds=time.perf_counter() - t0,
-        work=work.as_dict(),
+        work=_with_equiv(work, cfg["precond"]["kind"]),
         peak_state_bytes=solver.state_bytes,
         extra={"tol": tol, "n_capped": capped, "iters_mean": float(solver.iters.mean())},
     )
@@ -122,7 +134,7 @@ def select_fixed_budget(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         chosen=int(cand[np.argmax(g)]),
         status="budget",
         wall_seconds=time.perf_counter() - t0,
-        work=work.as_dict(),
+        work=_with_equiv(work, cfg["precond"]["kind"]),
         peak_state_bytes=solver.state_bytes,
         extra={"iters": int(cfg["iters"])},
     )
@@ -190,7 +202,7 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         chosen=int(cand[b]),
         status=status,
         wall_seconds=time.perf_counter() - t0,
-        work=work.as_dict(),
+        work=_with_equiv(work, cfg["precond"]["kind"]),
         peak_state_bytes=solver.state_bytes,
         extra={
             "final_gap": float(gap),
@@ -201,7 +213,13 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     )
 
 
+def select_direct_method(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
+    """Direct solve listed as a method, e.g. to compare fill-reducing orderings."""
+    return select_direct(prob, cfg)[0]
+
+
 SELECTORS = {
+    "direct": select_direct_method,
     "uniform_pcg": select_uniform,
     "fixed_budget": select_fixed_budget,
     "adaptive": select_adaptive,

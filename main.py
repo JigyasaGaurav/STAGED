@@ -34,6 +34,11 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--config", required=True)
     ap.add_argument("overrides", nargs="*", help="dotlist overrides, e.g. seeds=[3407]")
+    ap.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="create the run dir with cfg.json, print its path, and exit (sharded launches)",
+    )
     args = ap.parse_args(argv)
     cfg = load_config(args.config, args.overrides)
     task = cfg["task"]
@@ -43,6 +48,9 @@ def main(argv: list[str] | None = None) -> None:
         TASKS[task](cfg, None)
         return
     run_dir = make_run_dir(cfg)
+    if args.prepare_only:
+        print(run_dir)
+        return
     print(f"run dir: {run_dir}", flush=True)
     TASKS[task](cfg, run_dir)
 
