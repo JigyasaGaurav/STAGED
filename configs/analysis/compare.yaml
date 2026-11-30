@@ -1,0 +1,9 @@
+# Paired work ratios between two methods on identical instances, per sweep group.
+# uv run python main.py --config configs/analysis/compare.yaml 'run_dirs=[results/...]' method_a=X method_b=Y
+task: compare
+run_dirs: ???
+method_a: ???
+method_b: ???
+metric: work_equiv
+n_boot: 2000
+seed: 3407
