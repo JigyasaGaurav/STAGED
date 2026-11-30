@@ -37,5 +37,5 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 ssh -n -o BatchMode=yes "$node" "cd '$repo' && nohup bash -c '
   echo \"pool start \$(date) on \$(hostname), cpus: \$(nproc)\"
   xargs -P $npar -L 1 bash -c '\''$runner'\'' _ < \"$jobs\"
-  echo \"pool done \$(date)\"' > '$logdir/pool_$stamp.log' 2>&1 &"
+  echo \"pool done \$(date)\"' > '$logdir/pool_$stamp.log' 2>&1 < /dev/null &"
 echo "launched $(wc -l < "$jobs") jobs on $node (x$npar). pool log: $logdir/pool_$stamp.log"
