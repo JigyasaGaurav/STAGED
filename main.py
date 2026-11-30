@@ -27,7 +27,14 @@ def _summarize(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {"acquire": _acquire, "summarize": _summarize}
+def _compare(cfg, run_dir):
+    from src.analysis.compare import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare}
+ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -44,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
     task = cfg["task"]
     if task not in TASKS:
         sys.exit(f"unknown task {task!r}; choose from {sorted(TASKS)}")
-    if task == "summarize":
+    if task in ANALYSIS_TASKS:
         TASKS[task](cfg, None)
         return
     run_dir = make_run_dir(cfg)
