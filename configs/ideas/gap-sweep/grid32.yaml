@@ -1,0 +1,4 @@
+base: _base.yaml
+output: {exp_name: grid32_jitter_tau}
+problem:
+  graph: {side: 32}

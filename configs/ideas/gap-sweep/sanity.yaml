@@ -1,0 +1,9 @@
+# Smallest check: 8x8 grid, one gap per regime (tie, 1e-6, 1e-2); every certified pick must be exact.
+base: _base.yaml
+output: {exp_name: sanity}
+seeds: [3407, 3408]
+problem:
+  graph: {side: 8}
+sweep:
+  graph.weight_jitter: [0.0, 1.0e-5, 1.0e-1]
+  gp.tau: [1.0]
