@@ -12,7 +12,8 @@ on the eps rule (not on a separated pair) cannot bias the slope. Slope CIs come 
 cluster bootstrap over seeds: every jitter level reuses a seed's uniform draws, so rows that
 share a seed are correlated. b is compared with the CG bound's iterations per decade,
 ln(10) / -ln(rho(kappa)), when the run recorded kappa (`record_spectrum: true`); that is a
-worst-case upper bound on the slope, not a prediction. Outputs gap_analysis.{md,json,pdf}.
+worst-case upper bound on the slope, not a prediction. Outputs <out_name>.{md,json,pdf}
+(default gap_analysis). `steps` picks which greedy steps are pooled (default [0]).
 """
 
 from __future__ import annotations
@@ -211,7 +212,7 @@ def to_markdown(res: dict[str, Any], name: str) -> str:
 
 
 def plot(records: list[dict[str, Any]], res: dict[str, Any], run_cfg: dict[str, Any],
-         out: Path, tie_floor: float) -> None:  # fmt: skip
+         out: Path, tie_floor: float, out_name: str = "gap_analysis") -> None:  # fmt: skip
     gk = res["group_keys"]
     groups = sorted({tuple(r.get(k) for k in gk) for r in records}, key=str)
     fig, axes = plt.subplots(2, len(groups), figsize=(4.6 * len(groups), 7), squeeze=False)
@@ -256,18 +257,21 @@ def plot(records: list[dict[str, Any]], res: dict[str, Any], run_cfg: dict[str, 
         ax.legend(fontsize=6)
     axes[0, 0].legend(fontsize=6)
     fig.tight_layout()
-    fig.savefig(out / "gap_analysis.pdf")
+    fig.savefig(out / f"{out_name}.pdf")
     plt.close(fig)
 
 
 def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     for rd in (Path(d) for d in cfg["run_dirs"]):
         run_cfg = json.loads((rd / "cfg.json").read_text())
-        records = [r for r in load_records(rd) if r["step"] == 0]
+        steps = {int(s) for s in cfg.get("steps", [0])}
+        out_name = str(cfg.get("out_name", "gap_analysis"))
+        records = [r for r in load_records(rd) if r["step"] in steps]
         res = analyze(records, run_cfg, cfg)
-        write_json(rd / "gap_analysis.json", res)
-        md = to_markdown(res, rd.name)
-        (rd / "gap_analysis.md").write_text(md)
+        res["steps"] = sorted(steps)
+        write_json(rd / f"{out_name}.json", res)
+        md = to_markdown(res, f"{rd.name}, steps {sorted(steps)}")
+        (rd / f"{out_name}.md").write_text(md)
         if cfg.get("plots", True):
-            plot(records, res, run_cfg, rd, float(cfg.get("tie_floor", 1e-13)))
+            plot(records, res, run_cfg, rd, float(cfg.get("tie_floor", 1e-13)), out_name)
         print(md)

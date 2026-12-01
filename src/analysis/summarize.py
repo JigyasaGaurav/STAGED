@@ -26,10 +26,10 @@ NUMERIC = [
 ]
 
 
-def load_records(run_dir: Path) -> list[dict[str, Any]]:
+def load_records(run_dir: Path, pattern: str = "metrics*.jsonl") -> list[dict[str, Any]]:
     """Read metrics.jsonl or every per-shard metrics_<shard>.jsonl in the run dir."""
     records: list[dict[str, Any]] = []
-    for path in sorted(run_dir.glob("metrics*.jsonl")):
+    for path in sorted(run_dir.glob(pattern)):
         with path.open() as f:
             records.extend(json.loads(line) for line in f)
     return records

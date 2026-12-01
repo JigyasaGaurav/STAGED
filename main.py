@@ -39,14 +39,21 @@ def _gap_analysis(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _path_analysis(cfg, run_dir):
+    from src.analysis.paths import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
     "compare": _compare,
     "gap_analysis": _gap_analysis,
+    "path_analysis": _path_analysis,
 }
 # Analysis tasks read existing run dirs; they never create one.
-ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis"}
+ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis"}
 
 
 def main(argv: list[str] | None = None) -> None:
