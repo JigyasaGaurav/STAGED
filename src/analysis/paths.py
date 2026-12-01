@@ -11,6 +11,12 @@ telescope). rho_t can be negative: greedy is not optimal, so another path can do
 Per (sweep point, method) it reports the rate of instances whose path is exact (|rho_t| <=
 tol at every t), the rate with rho_0 > tol (wrong first pick), the rate with rho_final > tol,
 and mean/max rho at step 0 and at the last step. Outputs path_analysis.{md,json,pdf}.
+
+Newer records also hold `own_rel_regret[t] = (max_i g_t(i) - g_t(pick_t)) / max_i g_t(i)` in the
+method's own state: the only per-step quantity a certificate guarantees (<= eps_rel for an
+eps-certified selector). It splits a deviating path into "made a wrong pick at some step"
+(own regret > tol) and "inherited": every pick was best in its own state, the path still differs
+(possible after a within-eps swap). These columns are NaN for records without the field.
 """
 
 from __future__ import annotations
@@ -38,6 +44,21 @@ def dedupe(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(last.values())
 
 
+def own_state_stats(rs: list[dict[str, Any]], rho: np.ndarray, tol: float) -> dict[str, float]:
+    """Per-step own-state regret: wrong-pick rate, max regret, inherited-deviation rate."""
+    if not all("own_rel_regret" in r for r in rs):
+        nan = float("nan")
+        return {"wrong_pick_rate": nan, "own_regret_max": nan, "inherited_rate": nan}
+    own = np.array([r["own_rel_regret"] for r in rs])  # (instances, steps)
+    wrong = np.any(own > tol, axis=1)
+    deviates = np.any(np.abs(rho) > tol, axis=1)
+    return {
+        "wrong_pick_rate": float(np.mean(wrong)),
+        "own_regret_max": float(own.max()),
+        "inherited_rate": float(np.mean(deviates & ~wrong)),
+    }
+
+
 def analyze(records: list[dict[str, Any]], sweep_keys: list[str], tol: float) -> list[dict]:
     cells: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
     for r in records:
@@ -55,6 +76,7 @@ def analyze(records: list[dict[str, Any]], sweep_keys: list[str], tol: float) ->
             "rho_final_mean": float(rho[:, -1].mean()), "rho_final_max": float(rho[:, -1].max()),
             "rho_final_min": float(rho[:, -1].min()),
             "path_work_median": float(np.median([r["path_work_equiv"] for r in rs])),
+            **own_state_stats(rs, rho, tol),
         })  # fmt: skip
     return rows
 
@@ -62,7 +84,7 @@ def analyze(records: list[dict[str, Any]], sweep_keys: list[str], tol: float) ->
 def to_markdown(rows: list[dict[str, Any]], sweep_keys: list[str], name: str, tol: float) -> str:
     head = [*sweep_keys, "method", "n", "exact path", "wrong 1st", "worse final",
             "rho0 mean", "rho0 max", "rho_T mean", "rho_T max", "rho_T min",
-            "work (med)"]  # fmt: skip
+            "wrong pick (any t)", "own regret max", "inherited dev.", "work (med)"]  # fmt: skip
     lines = [
         f"# Own-path analysis ({name})", "",
         f"rho_t = relative shortfall of the cumulative exact variance reduction vs the exact "
@@ -74,7 +96,9 @@ def to_markdown(rows: list[dict[str, Any]], sweep_keys: list[str], name: str, to
                  f"{r['exact_path_rate']:.2f}", f"{r['wrong_first_rate']:.2f}",
                  f"{r['worse_final_rate']:.2f}", f"{r['rho0_mean']:.1e}", f"{r['rho0_max']:.1e}",
                  f"{r['rho_final_mean']:.1e}", f"{r['rho_final_max']:.1e}",
-                 f"{r['rho_final_min']:.1e}", f"{r['path_work_median']:.0f}"]  # fmt: skip
+                 f"{r['rho_final_min']:.1e}", f"{r['wrong_pick_rate']:.2f}",
+                 f"{r['own_regret_max']:.1e}", f"{r['inherited_rate']:.2f}",
+                 f"{r['path_work_median']:.0f}"]  # fmt: skip
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -104,7 +128,7 @@ def plot(rows: list[dict[str, Any]], x_key: str, sweep_keys: list[str], out: Pat
 
 
 def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
-    tol = float(cfg.get("regret_tol", 1e-9))
+    tol = float(cfg.get("regret_tol", 1e-8))
     for rd in (Path(d) for d in cfg["run_dirs"]):
         run_cfg = json.loads((rd / "cfg.json").read_text())
         keys = list(run_cfg.get("sweep") or {})

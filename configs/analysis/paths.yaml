@@ -2,7 +2,9 @@
 # uv run python main.py --config configs/analysis/paths.yaml 'run_dirs=[results/...]'
 task: path_analysis
 run_dirs: ???
-regret_tol: 1.0e-9          # |rho_t| <= this counts as matching the exact greedy path
+# |rho_t| <= this counts as matching the exact greedy path. Above eps_rel = 1e-9 of the certified
+# methods: an eps-certified pick may lose up to ~1e-9 relative, which is not a wrong pick.
+regret_tol: 1.0e-8
 x_key: graph.weight_jitter  # plot x axis (a sweep key); other sweep keys become panels
 plot_floor: 1.0e-12         # zero jitter / zero regret drawn here on log axes
 plots: true
