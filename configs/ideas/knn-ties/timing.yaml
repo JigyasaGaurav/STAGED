@@ -1,0 +1,7 @@
+# Timing probe for knn1024: one seed, the slow tau, one tie and one separated jitter.
+base: _base.yaml
+output: {exp_name: timing_knn1024}
+seeds: [3407]
+sweep:
+  graph.weight_jitter: [0.0, 1.0e-3]
+  gp.tau: [0.1]

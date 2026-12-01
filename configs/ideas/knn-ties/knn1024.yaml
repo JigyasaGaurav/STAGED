@@ -1,0 +1,2 @@
+base: _base.yaml
+output: {exp_name: knn1024_jitter_tau_5steps}
