@@ -19,6 +19,7 @@ import numpy as np
 
 from src.acquisition.selectors import SELECTORS, select_direct
 from src.gp.model import build_problem
+from src.solvers.spectrum import condition_numbers
 from src.utils.io import append_jsonl, seed_everything, write_json
 
 
@@ -85,6 +86,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                 "n_candidates": int(prob.candidates.size), "n_targets": int(prob.targets.size),
                 "nnz": int(prob.A.nnz),
             }  # fmt: skip
+            if cfg.get("record_spectrum", False):
+                base.update(condition_numbers(prob.A))
             for step in range(n_steps):
                 ref, g = select_direct(prob, cfg["direct"])
                 rec = {**base, "step": step, "n_candidates": int(prob.candidates.size)}

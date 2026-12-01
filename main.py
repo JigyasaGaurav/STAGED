@@ -33,8 +33,20 @@ def _compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare}
-ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
+def _gap_analysis(cfg, run_dir):
+    from src.analysis.gap import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {
+    "acquire": _acquire,
+    "summarize": _summarize,
+    "compare": _compare,
+    "gap_analysis": _gap_analysis,
+}
+# Analysis tasks read existing run dirs; they never create one.
+ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis"}
 
 
 def main(argv: list[str] | None = None) -> None:

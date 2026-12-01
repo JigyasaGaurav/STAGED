@@ -53,7 +53,17 @@ def knn_graph(
 def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_matrix, np.ndarray]:
     kind = cfg["kind"]
     if kind == "grid":
-        return grid_graph(int(cfg["side"]), rng, cfg["weight_low"], cfg["weight_high"])
+        # Near-tie knob: weights mid * U(1 - j, 1 + j). On a uniform grid every corner (and
+        # every symmetric orbit) ties exactly at j = 0; the top-2 score gap grows ~ linearly in j.
+        jitter = cfg.get("weight_jitter")
+        if jitter is not None:
+            mid, j = float(cfg.get("weight_mid", 1.0)), float(jitter)
+            if not 0.0 <= j < 1.0:
+                raise ValueError("weight_jitter must be in [0, 1) to keep weights positive")
+            low, high = mid * (1.0 - j), mid * (1.0 + j)
+        else:
+            low, high = cfg["weight_low"], cfg["weight_high"]
+        return grid_graph(int(cfg["side"]), rng, low, high)
     if kind == "knn":
         return knn_graph(int(cfg["n"]), rng, int(cfg["k"]), cfg["lengthscale_factor"])
     raise ValueError(f"unknown graph kind: {kind}")

@@ -1,0 +1,12 @@
+# Exact-winner rate and certified work vs the true top-2 gap, for near-tie sweeps.
+# uv run python main.py --config configs/analysis/gap.yaml 'run_dirs=[results/...]'
+task: gap_analysis
+run_dirs: ???
+gap_key: graph.weight_jitter   # sweep key that controls the gap; others define groups
+tie_below: 1.0e-12                      # rel gaps below this are exact ties up to rounding
+tie_floor: 1.0e-13                      # where the tie bin is drawn on the log axis
+fit_range: [1.0e-9, 1.0e-1]             # rel gaps used in the log(1/gap) fits
+n_boot: 1000                            # cluster bootstrap over seeds
+eps_floor_factor: 10.0                  # per-method fit lower edge >= this * eps_rel
+seed: 3407
+plots: true
