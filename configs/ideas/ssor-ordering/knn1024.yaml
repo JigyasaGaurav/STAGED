@@ -1,0 +1,6 @@
+# Mirror-symmetric k-NN cloud (006), n=1024, jitter 1e-2 (near-ties but no exact ties).
+base: _base.yaml
+output: {exp_name: knn1024_jitter1e-2_tau}
+problem:
+  graph: {kind: mirror_knn, n: 1024, k: 8, lengthscale_factor: 1.0, weight_jitter: 1.0e-2}
+  gp: {n_observed: 0}

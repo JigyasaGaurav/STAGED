@@ -1,0 +1,8 @@
+# Smallest check: grid 16x16, one seed; every certified variant must pick the LU winner.
+base: _base.yaml
+output: {exp_name: sanity_grid16}
+seeds: [3407]
+problem:
+  graph: {kind: grid, side: 16}
+sweep:
+  gp.tau: [1.0]

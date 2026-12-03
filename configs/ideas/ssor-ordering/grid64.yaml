@@ -1,0 +1,5 @@
+# 2D grid 64x64 (n=4096), random edge weights U(0.5, 1.5), 10 observed sites, all candidates.
+base: _base.yaml
+output: {exp_name: grid64_tau}
+problem:
+  graph: {kind: grid, side: 64}
