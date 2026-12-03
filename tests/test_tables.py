@@ -23,3 +23,18 @@ def test_render_table_has_one_row_per_comparison(tmp_path):
             "columns": [{"header": "A", "run_dir": str(tmp_path)}]}  # fmt: skip
     tex = render_table(spec, 2)
     assert "r1 & $1.00$" in tex and "r2 & --" in tex and "\\label{tab:t}" in tex
+
+
+def test_records_table_filters_sorts_and_formats(tmp_path):
+    rows = [
+        {"m": "a", "n": 20, "v": 0.5},
+        {"m": "b", "n": 5, "v": 9.0},
+        {"m": "a", "n": 10, "v": 1.25},
+    ]
+    (tmp_path / "t.json").write_text(json.dumps({"rows": rows}))
+    spec = {"name": "r", "caption": "c", "kind": "records", "source": str(tmp_path / "t.json"),
+            "key": "rows", "where": {"m": "a"}, "sort": ["n"],
+            "columns": [{"header": "n", "field": "n", "fmt": "d"},
+                        {"header": "v", "field": "v", "fmt": ".1f", "math": True}]}  # fmt: skip
+    body = [ln for ln in render_table(spec, 3).splitlines() if ln.endswith("\\\\")][1:]
+    assert body == ["10 & $1.2$ \\\\", "20 & $0.5$ \\\\"]
