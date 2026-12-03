@@ -33,8 +33,20 @@ def _compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare}
-ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
+def _make_tables(cfg, run_dir):
+    from src.analysis.tables import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {
+    "acquire": _acquire,
+    "summarize": _summarize,
+    "compare": _compare,
+    "make_tables": _make_tables,
+}
+# Analysis tasks read existing run dirs (or write report files); they never create a run dir.
+ANALYSIS_TASKS = {"summarize", "compare", "make_tables"}
 
 
 def main(argv: list[str] | None = None) -> None:
