@@ -19,6 +19,28 @@ from src.analysis.summarize import load_records
 from src.utils.io import write_json
 
 
+def sum_over_steps(records: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
+    """One record per (point, seed, method) for a whole greedy batch: metric summed over
+    steps; status "certified" only if every step certified; is_best only if every step was.
+    Other fields (sweep keys) come from the step-0 record. step is set to -1."""
+    by: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    for r in records:
+        by[(r["point"], r["seed"], r["method"])].append(r)
+    out = []
+    for rs in by.values():
+        rs = sorted(rs, key=lambda r: r["step"])
+        agg = dict(rs[0])
+        agg.update(
+            step=-1,
+            **{metric: float(sum(r[metric] for r in rs))},
+            status="certified" if all(r["status"] == "certified" for r in rs) else rs[-1]["status"],
+            is_best=all(r["is_best"] for r in rs),
+            n_steps=len(rs),
+        )
+        out.append(agg)
+    return out
+
+
 def paired_ratios(
     records: list[dict[str, Any]], a: str, b: str, metric: str, group_keys: list[str]
 ) -> dict[tuple, list[tuple[float, dict[str, Any], dict[str, Any]]]]:
@@ -52,7 +74,10 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     for rd in run_dirs:
         run_cfg = json.loads((rd / "cfg.json").read_text())
         group_keys = list((run_cfg.get("sweep") or {}).keys())
-        groups = paired_ratios(load_records(rd), a, b, metric, group_keys)
+        records = load_records(rd)
+        if cfg.get("sum_steps", False):  # compare whole greedy batches, not single steps
+            records = sum_over_steps(records, metric)
+        groups = paired_ratios(records, a, b, metric, group_keys)
         rows, all_ratios = [], []
         for key in sorted(groups, key=str):
             items = groups[key]
@@ -69,6 +94,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
         gm, lo, hi = geo_mean_ci(np.array(all_ratios), n_boot, rng)
         overall = {"n": len(all_ratios), "geo_mean_ratio": gm, "ci95": [lo, hi]}
         suffix = "" if metric == "work_equiv" else f"_{metric}"  # default name kept for old runs
+        suffix += "_batch" if cfg.get("sum_steps", False) else ""
         name = f"compare_{a}_vs_{b}{suffix}"
         write_json(rd / f"{name}.json", {"a": a, "b": b, "metric": metric, "overall": overall,
                                          "groups": rows})  # fmt: skip

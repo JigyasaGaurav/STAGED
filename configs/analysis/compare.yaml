@@ -7,3 +7,4 @@ method_b: ???
 metric: work_equiv
 n_boot: 2000
 seed: 3407
+sum_steps: false  # true: sum the metric over greedy steps per (point, seed) before pairing
