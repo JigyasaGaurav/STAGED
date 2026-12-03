@@ -1,6 +1,0 @@
-# Main sweep: 3D side 32 / 40 (n = 32768 / 64000) x tau {1, 0.1}, 5 seeds, 10 greedy steps.
-base: _base.yaml
-output: {exp_name: steps_3d}
-sweep:
-  graph.side: [32, 40]
-  gp.tau: [1.0, 0.1]
