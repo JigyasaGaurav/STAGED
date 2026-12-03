@@ -96,3 +96,23 @@ tables:
       - {header: "wrong paths", field: wrong_pick_rate, fmt: ".1f", math: true}
       - {header: "max loss", field: own_regret_max, fmt: ".1e", math: true}
       - {header: "work", field: path_work_median, fmt: ".0f", math: true}
+  - name: ssor
+    caption: >-
+      Preconditioner and node ordering inside the certified selector (one greedy step, chunk 4).
+      Paired geometric-mean ratio of work (one SSOR application counted as one matrix-vector
+      product) against Jacobi on the same 5 instances; below 1 favours SSOR. Every certified pick
+      is exact. At $\tau = 1$ all candidates certify within the first chunk, so all orderings tie.
+    row_header: "work / Jacobi"
+    ci: false
+    columns:
+      - {header: "grid, $\\tau{=}1$", run_dir: results/ssor-ordering/20261203/grid64_tau, group: {gp.tau: 1.0}}
+      - {header: "grid, $\\tau{=}0.1$", run_dir: results/ssor-ordering/20261203/grid64_tau, group: {gp.tau: 0.1}}
+      - {header: "kNN, $\\tau{=}0.1$", run_dir: results/ssor-ordering/20261203/knn1024_jitter1e-2_tau, group: {gp.tau: 0.1}}
+      - {header: "MN, $\\tau{=}0.1$", run_dir: results/ssor-ordering/20261203/mn2923_obs30_tau, group: {gp.tau: 0.1}}
+    rows:
+      - {label: "SGS, natural", compare: compare_cert_sgs_natural_vs_cert_jacobi}
+      - {label: "SGS, RCM", compare: compare_cert_sgs_rcm_vs_cert_jacobi}
+      - {label: "SGS, random", compare: compare_cert_sgs_random_vs_cert_jacobi}
+      - {label: "SSOR($1.5$), natural", compare: compare_cert_ssor1.5_natural_vs_cert_jacobi}
+      - {label: "SSOR($1.5$), RCM", compare: compare_cert_ssor1.5_rcm_vs_cert_jacobi}
+      - {label: "SSOR($1.5$), random", compare: compare_cert_ssor1.5_random_vs_cert_jacobi}
