@@ -68,7 +68,8 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
             })  # fmt: skip
         gm, lo, hi = geo_mean_ci(np.array(all_ratios), n_boot, rng)
         overall = {"n": len(all_ratios), "geo_mean_ratio": gm, "ci95": [lo, hi]}
-        name = f"compare_{a}_vs_{b}"
+        suffix = "" if metric == "work_equiv" else f"_{metric}"  # default name kept for old runs
+        name = f"compare_{a}_vs_{b}{suffix}"
         write_json(rd / f"{name}.json", {"a": a, "b": b, "metric": metric, "overall": overall,
                                          "groups": rows})  # fmt: skip
         head = [
