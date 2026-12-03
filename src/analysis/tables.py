@@ -16,11 +16,23 @@ from pathlib import Path
 from typing import Any
 
 
-def ratio_cell(path: Path, digits: int, ci: bool = True) -> str:
-    """'0.879 [0.86, 0.90]' from a compare json ('0.879' if ci is False); '--' if missing."""
+def ratio_cell(
+    path: Path, digits: int, ci: bool = True, group: dict[str, Any] | None = None
+) -> str:
+    """'0.879 [0.86, 0.90]' from a compare json ('0.879' if ci is False); '--' if missing.
+
+    `group` picks one sweep group (e.g. {"gp.tau": 0.1}) instead of the pooled overall ratio.
+    """
     if not path.exists():
         return "--"
-    ov = json.loads(path.read_text())["overall"]
+    data = json.loads(path.read_text())
+    if group:
+        hits = [g for g in data["groups"] if all(g.get(k) == v for k, v in group.items())]
+        if len(hits) != 1:
+            raise ValueError(f"{path}: group {group} matches {len(hits)} groups")
+        ov = hits[0]
+    else:
+        ov = data["overall"]
     if not ci:
         return f"${ov['geo_mean_ratio']:.{digits}f}$"
     lo, hi = ov["ci95"]
@@ -78,7 +90,8 @@ def render_table(spec: dict[str, Any], digits: int) -> str:
     for row in spec["rows"]:
         ci = bool(spec.get("ci", True))  # false: ratios only (wide tables)
         cells = [
-            ratio_cell(Path(c["run_dir"]) / f"{row['compare']}.json", digits, ci) for c in cols
+            ratio_cell(Path(c["run_dir"]) / f"{row['compare']}.json", digits, ci, c.get("group"))
+            for c in cols
         ]
         lines.append(" & ".join([row["label"], *cells]) + " \\\\")
     return "\n".join(lines + _FOOTER)

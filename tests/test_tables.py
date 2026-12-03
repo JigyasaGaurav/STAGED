@@ -59,3 +59,20 @@ def test_records_concatenate_several_sources(tmp_path):
             "columns": [{"header": "n", "field": "n", "fmt": "d"}]}  # fmt: skip
     body = [ln for ln in render_table(spec, 3).splitlines() if ln.endswith("\\\\")][1:]
     assert body == ["10 \\\\", "30 \\\\"]
+
+
+def test_ratio_cell_picks_one_sweep_group(tmp_path):
+    import pytest
+
+    f = tmp_path / "c.json"
+    groups = [
+        {"gp.tau": 0.1, "geo_mean_ratio": 0.545, "ci95": [0.53, 0.56]},
+        {"gp.tau": 1.0, "geo_mean_ratio": 1.833, "ci95": [1.77, 1.90]},
+    ]
+    f.write_text(
+        json.dumps({"overall": {"geo_mean_ratio": 1.0, "ci95": [0.7, 1.4]}, "groups": groups})
+    )
+    assert ratio_cell(f, 3, ci=False, group={"gp.tau": 0.1}) == "$0.545$"
+    assert ratio_cell(f, 3, ci=False) == "$1.000$"
+    with pytest.raises(ValueError):
+        ratio_cell(f, 3, group={"gp.tau": 0.5})
