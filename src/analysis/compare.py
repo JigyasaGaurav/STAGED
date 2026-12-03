@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from src.analysis.flops import add_flops
 from src.analysis.summarize import load_records
 from src.utils.io import write_json
 
@@ -75,6 +76,8 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
         run_cfg = json.loads((rd / "cfg.json").read_text())
         group_keys = list((run_cfg.get("sweep") or {}).keys())
         records = load_records(rd)
+        if metric == "flops":  # derived per-step estimate (src/analysis/flops.py)
+            records = add_flops(records, float(cfg.get("vec_flops", 11.0)))
         if cfg.get("sum_steps", False):  # compare whole greedy batches, not single steps
             records = sum_over_steps(records, metric)
         groups = paired_ratios(records, a, b, metric, group_keys)
