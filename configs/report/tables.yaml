@@ -33,3 +33,18 @@ tables:
       - {label: "work, rec certified / rec uniform", compare: compare_rec_rr_vs_rec_uniform_1e-2_batch}
       - {label: "wall, rec+race / cold", compare: compare_rec_race_w16_vs_adaptive_rr_wall_seconds_batch}
       - {label: "wall, rec+race / Woodbury LU", compare: compare_rec_race_w16_vs_woodbury_lu_wall_seconds_batch}
+  - name: cost3d
+    kind: records
+    caption: >-
+      Certified selection versus sparse LU (MMD ordering) on 3D grids, one greedy step, 256 candidates,
+      mean over 5 seeds. Ratios are certified / LU; below 1 the iterative method is cheaper.
+    source: results/cost-table/20261202/scaling_3d_side10-40_tau/cost_table.json
+    key: rows
+    where: {method: adaptive_res_jacobi}
+    sort: [gp.tau, n]
+    columns:
+      - {header: "$\\tau$", field: gp.tau, fmt: ".2g", math: true}
+      - {header: "$n$", field: n, fmt: "d", math: true}
+      - {header: "flops / LU", field: flops_ratio_vs_direct, fmt: ".3g", math: true}
+      - {header: "wall / LU", field: wall_ratio_vs_direct, fmt: ".3g", math: true}
+      - {header: "exact pick rate", field: best_rate, fmt: ".2f", math: true}
