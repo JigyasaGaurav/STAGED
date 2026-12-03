@@ -5,3 +5,5 @@ vec_flops: 11.0          # per column-iteration vector flops of Jacobi PCG (dots
 size_keys: [graph.side]  # sweep keys that set n; the rest define the curve families
 out_name: cost_table
 plots: true
+flop_model: lu           # lu | cholesky (same factor pattern counted as Cholesky, ~half the LU flops)
+direct_name: null        # ratio baseline; null = the run's `direct` reference

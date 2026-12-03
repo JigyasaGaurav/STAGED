@@ -1,0 +1,8 @@
+# One 3D point beyond 007: side 64, n = 262144 (ND factor ~97 s, nnz ~3.5e8). Split by tau
+# so each seed shard stays < 30 min.
+base: _base.yaml
+output: {exp_name: side64_tau1.0}
+sweep:
+  graph.dim: [3]
+  graph.side: [64]
+  gp.tau: [1.0]
