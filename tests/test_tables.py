@@ -38,3 +38,14 @@ def test_records_table_filters_sorts_and_formats(tmp_path):
                         {"header": "v", "field": "v", "fmt": ".1f", "math": True}]}  # fmt: skip
     body = [ln for ln in render_table(spec, 3).splitlines() if ln.endswith("\\\\")][1:]
     assert body == ["10 & $1.2$ \\\\", "20 & $0.5$ \\\\"]
+
+
+def test_records_labels_map_raw_values(tmp_path):
+    rows = [{"m": "fixed_10", "v": 1.0}, {"m": "other_x", "v": 0.0}]
+    (tmp_path / "t.json").write_text(json.dumps({"rows": rows}))
+    spec = {"name": "r", "caption": "c", "kind": "records", "source": str(tmp_path / "t.json"),
+            "key": "rows", "columns": [
+                {"header": "m", "field": "m", "labels": {"fixed_10": "fixed, 10 it."}},
+                {"header": "v", "field": "v", "fmt": ".1f"}]}  # fmt: skip
+    body = [ln for ln in render_table(spec, 3).splitlines() if ln.endswith("\\\\")][1:]
+    assert body == ["fixed, 10 it. & 1.0 \\\\", "other_x & 0.0 \\\\"]

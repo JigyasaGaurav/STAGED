@@ -57,7 +57,9 @@ def render_records(spec: dict[str, Any]) -> str:
     for r in select_records(spec):
         cells = []
         for c in cols:
-            x = format(r[c["field"]], c.get("fmt", ""))
+            v = r[c["field"]]
+            # `labels` maps raw values (e.g. method ids with underscores) to display text
+            x = c["labels"][v] if v in c.get("labels", {}) else format(v, c.get("fmt", ""))
             cells.append(f"${x}$" if c.get("math") else x)
         lines.append(" & ".join(cells) + " \\\\")
     return "\n".join(lines + _FOOTER)
