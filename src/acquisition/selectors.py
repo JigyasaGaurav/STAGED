@@ -87,16 +87,27 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
     return sel, g
 
 
-def select_uniform(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
-    """Run each column until the recursive AND true residual norms are <= tol."""
-    t0 = time.perf_counter()
+def uniform_solve(
+    prob: GraphGPProblem,
+    cfg: dict[str, Any],
+    work: WorkCounter,
+    X0: np.ndarray | None = None,
+    R0: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, int, np.ndarray, int]:
+    """Run each column until the recursive AND true residual norms are <= tol.
+
+    Optional warm start (X0, R0 = E - A X0). Returns (X, R, n_capped, iters, state_bytes);
+    R is the true residual of converged columns and the recursive one of capped columns
+    (used only as a warm-start value, never certified).
+    """
     n, cand = prob.n, prob.candidates
     tol, cap = float(cfg["tol"]), int(cfg["max_iters"])
-    work = WorkCounter()
     E = _unit_rhs(n, cand)
-    solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work)
+    solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work, X0, R0)
     m = cand.size
-    finished = np.zeros(m, dtype=bool)
+    R_out = solver.R.copy()  # (n, m)
+    # A warm column whose given (true) residual already meets tol needs no iteration.
+    finished = np.zeros(m, dtype=bool) if R0 is None else np.linalg.norm(R0, axis=0) <= tol
     capped = 0
     while not finished.all():
         act = np.flatnonzero(~finished)
@@ -104,19 +115,31 @@ def select_uniform(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         ready = act[(solver.recursive_norms(act) <= tol) | solver.done[act]]
         if ready.size:
             _, Rres = solver.true_residual(ready, E[:, ready])
-            finished[ready[np.linalg.norm(Rres, axis=0) <= tol]] = True
-        over = (~finished) & (solver.iters >= cap)
+            ok = np.linalg.norm(Rres, axis=0) <= tol
+            R_out[:, ready[ok]] = Rres[:, ok]
+            finished[ready[ok]] = True
+        # A frozen column (rho floor) that still misses tol can never finish: stop it too.
+        over = (~finished) & ((solver.iters >= cap) | solver.done)
         capped += int(over.sum())
+        R_out[:, over] = solver.R[:, over]
         finished |= over
-    g = point_scores(solver.X, cand, prob.targets, prob.sigma2)
+    return solver.X, R_out, capped, solver.iters, solver.state_bytes
+
+
+def select_uniform(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
+    """Uniform-tolerance PCG from a zero start (see `uniform_solve`)."""
+    t0 = time.perf_counter()
+    work = WorkCounter()
+    X, _, capped, iters, state_bytes = uniform_solve(prob, cfg, work)
+    g = point_scores(X, prob.candidates, prob.targets, prob.sigma2)
     return Selection(
         method=cfg["name"],
-        chosen=int(cand[np.argmax(g)]),
+        chosen=int(prob.candidates[np.argmax(g)]),
         status="converged" if capped == 0 else "cap_partial",
         wall_seconds=time.perf_counter() - t0,
         work=_with_equiv(work, cfg["precond"]["kind"]),
-        peak_state_bytes=solver.state_bytes,
-        extra={"tol": tol, "n_capped": capped, "iters_mean": float(solver.iters.mean())},
+        peak_state_bytes=state_bytes,
+        extra={"tol": float(cfg["tol"]), "n_capped": capped, "iters_mean": float(iters.mean())},
     )
 
 
@@ -163,8 +186,40 @@ def _race_columns(
     return idx[np.argsort(-hi[idx], kind="stable")[: width + 1]]
 
 
-def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
+@dataclass
+class Elimination:
+    """End state of one certified elimination, kept so a later step can recycle it.
+
+    X[:, j] and R[:, j] are column j's iterate and its TRUE residual at that column's last
+    check; columns are only stepped right before a check, so (X, R) stay consistent.
+    """
+
+    best: int  # column index (into prob.candidates) of the chosen candidate
+    status: str
+    gap: float
+    active: np.ndarray  # (m,) bool
+    X: np.ndarray  # (n, m)
+    R: np.ndarray  # (n, m)
+    iters: np.ndarray  # (m,)
+    rounds: int
+    lo: np.ndarray  # (m,)
+    hi: np.ndarray  # (m,)
+    trace: list[dict[str, Any]]
+    state_bytes: int
+
+
+def eliminate(
+    prob: GraphGPProblem,
+    cfg: dict[str, Any],
+    work: WorkCounter,
+    X0: np.ndarray | None = None,
+    R0: np.ndarray | None = None,
+) -> Elimination:
     """Certified elimination. Intervals are intersected across checkpoints.
+
+    Warm start: X0 (n, m) with its exact residual R0 = E - A X0. Intervals are then
+    evaluated once before any iteration, so candidates whose warm interval is already
+    dominated cost nothing. Cold start (X0 None) is the original method.
 
     Allocation (cfg `allocation`, default round_robin):
       round_robin    every active candidate gets `chunk` iterations per round.
@@ -179,7 +234,6 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     eps = eps_abs + eps_rel * l_b. eps=0 gives the strict rule, which cannot stop on
     an exact tie; that is intended and reported.
     """
-    t0 = time.perf_counter()
     n, cand = prob.n, prob.candidates
     m = cand.size
     chunk, cap = int(cfg["chunk"]), int(cfg["max_iters"])
@@ -191,29 +245,42 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     warmup = int(cfg.get("warmup_chunks", 1))
     if chunk < 1 or cap < 1 or race_width < 1 or warmup < 0:
         raise ValueError("need chunk >= 1, max_iters >= 1, race_width >= 1, warmup_chunks >= 0")
-    work = WorkCounter()
+    if (X0 is None) != (R0 is None):
+        raise ValueError("a warm start needs both X0 and its exact residual R0")
     E = _unit_rhs(n, cand)
-    solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work)
+    solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work, X0, R0)
     A_diag = prob.A.diagonal()
+    R_true = E.copy() if R0 is None else R0.copy()  # (n, m) true residual at last check
     lo, hi = np.zeros(m), np.full(m, np.inf)
     active = np.ones(m, dtype=bool)
     trace: list[dict[str, Any]] = []
     status = "cap_unresolved"
     rounds = 0
-    b, gap = 0, np.inf  # overwritten after the first round (round 0 always steps)
+    warm_eval = X0 is not None  # evaluate the warm intervals before stepping
+    # The warm evaluation already gives every column a finite interval, which is what the
+    # round-robin warmup is for; racing starts right after it.
+    race_from = 0 if warm_eval else warmup
+    b, gap = 0, np.inf  # overwritten after the first evaluation
     while True:
-        eligible = active & ~solver.done & (solver.iters < cap)
-        if allocation == "race" and rounds >= warmup:
-            act = _race_columns(eligible, active, lo, hi, race_width)
+        if warm_eval:
+            act = np.arange(m)
+            Rres = R_true
+            warm_eval = False
         else:
-            act = np.flatnonzero(eligible)
-        if act.size == 0:  # nothing left that can move: cap or exact convergence
-            break
-        solver.step(act, chunk)
-        rounds += 1
-        AX, Rres = solver.true_residual(act, E[:, act])
+            eligible = active & ~solver.done & (solver.iters < cap)
+            if allocation == "race" and rounds >= race_from:
+                act = _race_columns(eligible, active, lo, hi, race_width)
+            else:
+                act = np.flatnonzero(eligible)
+            if act.size == 0:  # nothing left that can move: cap or exact convergence
+                break
+            solver.step(act, chunk)
+            rounds += 1
+            _, Rres = solver.true_residual(act, E[:, act])
+            R_true[:, act] = Rres
+        # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
         l_new, h_new = score_intervals(
-            solver.X[:, act], AX, Rres, cand[act], prob.targets, A_diag,
+            solver.X[:, act], E[:, act] - Rres, Rres, cand[act], prob.targets, A_diag,
             prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
         )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
@@ -239,25 +306,47 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         if gap <= eps_abs + eps_rel * lb:
             status = "eps_certified"
             break
+    return Elimination(
+        int(b), status, float(gap), active, solver.X, R_true, solver.iters, rounds,
+        lo, hi, trace, solver.state_bytes + (R_true.nbytes if X0 is not None else 0),
+    )  # fmt: skip
 
+
+def adaptive_selection(
+    prob: GraphGPProblem,
+    cfg: dict[str, Any],
+    el: Elimination,
+    work: WorkCounter,
+    t0: float,
+    extra: dict[str, Any] | None = None,
+) -> Selection:
+    """Package an elimination result as a Selection record."""
     return Selection(
         method=cfg["name"],
-        chosen=int(cand[b]),
-        status=status,
+        chosen=int(prob.candidates[el.best]),
+        status=el.status,
         wall_seconds=time.perf_counter() - t0,
         work=_with_equiv(work, cfg["precond"]["kind"]),
-        peak_state_bytes=solver.state_bytes,
+        peak_state_bytes=el.state_bytes,
         extra={
-            "final_gap": float(gap),
-            "n_active_final": int(active.sum()),
-            "iters_max": int(solver.iters.max()),
-            "iters_mean": float(solver.iters.mean()),
-            "rounds": rounds,
-            "trace": trace,
+            "final_gap": el.gap,
+            "n_active_final": int(el.active.sum()),
+            "iters_max": int(el.iters.max()),
+            "iters_mean": float(el.iters.mean()),
+            "rounds": el.rounds,
+            "trace": el.trace,
             # Final certified intervals, only on request (tests, diagnostics): (m,) each.
-            **({"lo": lo.copy(), "hi": hi.copy()} if cfg.get("keep_intervals", False) else {}),
+            **({"lo": el.lo.copy(), "hi": el.hi.copy()} if cfg.get("keep_intervals") else {}),
+            **(extra or {}),
         },
     )
+
+
+def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
+    """Certified elimination from a zero start (see `eliminate`)."""
+    t0 = time.perf_counter()
+    work = WorkCounter()
+    return adaptive_selection(prob, cfg, eliminate(prob, cfg, work), work, t0)
 
 
 def select_direct_method(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:

@@ -41,12 +41,18 @@ class BlockPCG:
         M: Preconditioner,
         work: WorkCounter,
         X0: np.ndarray | None = None,
+        R0: np.ndarray | None = None,
     ) -> None:
+        """R0, if given, must equal B - A X0 (the caller already paid for it)."""
         self.A, self.M, self.work = A, M, work
         n, m = B.shape
         self.X = np.zeros((n, m)) if X0 is None else X0.copy()  # (n, m)
-        self.R = B - A @ self.X if X0 is not None else B.copy()  # (n, m) recursive residual
-        if X0 is not None:
+        if X0 is None:
+            self.R = B.copy()  # (n, m) recursive residual
+        elif R0 is not None:
+            self.R = R0.copy()
+        else:
+            self.R = B - A @ self.X
             work.matvecs += m
         self.Z = M.apply(self.R)  # (n, m)
         work.precond_applies += m

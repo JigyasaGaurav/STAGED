@@ -17,7 +17,8 @@ from typing import Any
 
 import numpy as np
 
-from src.acquisition.selectors import SELECTORS, select_direct
+from src.acquisition.registry import make_selector
+from src.acquisition.selectors import select_direct
 from src.gp.model import build_problem
 from src.utils.io import append_jsonl, seed_everything, write_json
 
@@ -80,6 +81,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             rng = seed_everything(seed)
             block: list[dict[str, Any]] = []
             prob = build_problem(point["problem"], rng)
+            selectors = [make_selector(m) for m in cfg["methods"]]  # fresh state per run
             base = {
                 "point": pi, **point["params"], "seed": seed, "n": prob.n,
                 "n_candidates": int(prob.candidates.size), "n_targets": int(prob.targets.size),
@@ -91,8 +93,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                 block.append(
                     {**rec, **ref.as_record(), **_score_stats(g, prob.candidates, ref.chosen)}
                 )
-                for mcfg in cfg["methods"]:
-                    sel = SELECTORS[mcfg["type"]](prob, mcfg)
+                for mcfg, select in zip(cfg["methods"], selectors, strict=True):
+                    sel = select(prob, mcfg)
                     out = sel.as_record()
                     if not cfg.get("save_traces", False):
                         out.pop("trace", None)
