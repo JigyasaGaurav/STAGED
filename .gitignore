@@ -22,3 +22,6 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 .serena/
+
+# raw downloads (public data, re-fetched by the documented command; never committed)
+/data/

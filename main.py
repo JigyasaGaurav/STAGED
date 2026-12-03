@@ -69,6 +69,12 @@ def _method_ratio_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _edge_profile(cfg, run_dir):
+    from src.analysis.edge_profile import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
@@ -79,6 +85,7 @@ TASKS = {
     "ordering_summary": _ordering_summary,
     "long_edge_summary": _long_edge_summary,
     "method_ratio_summary": _method_ratio_summary,
+    "edge_profile": _edge_profile,
 }
 ANALYSIS_TASKS = {
     "summarize",
