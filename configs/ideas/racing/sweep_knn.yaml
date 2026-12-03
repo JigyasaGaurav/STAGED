@@ -1,0 +1,9 @@
+# Racing vs round-robin on the 002 kNN sweep (k = 8).
+base: _base.yaml
+output: {exp_name: sweep_knn}
+problem:
+  graph: {kind: knn, n: 256, k: 8, lengthscale_factor: 1.0}
+sweep:
+  graph.n: [256, 1024, 4096]
+  gp.tau: [1.0, 0.2, 0.05]
+  targets.kind: [all, region]

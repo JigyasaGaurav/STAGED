@@ -1,0 +1,7 @@
+# Dry run: one seed, grid 32x32, tau 0.05.
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: sanity_grid32}
+problem:
+  graph: {kind: grid, side: 32, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 0.05, sigma2: 0.5, n_observed: 10}
