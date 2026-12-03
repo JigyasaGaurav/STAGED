@@ -100,12 +100,18 @@ ADAPTIVE = {
 }  # fmt: skip
 
 
+RACE = {**ADAPTIVE, "allocation": "race", "race_width": 1, "warmup_chunks": 1}
+
+
+@pytest.mark.parametrize(
+    "cfg", [ADAPTIVE, RACE, {**RACE, "race_width": 3}], ids=["rr", "race1", "race3"]
+)
 @pytest.mark.parametrize("kind", ["grid", "knn"])
 @pytest.mark.parametrize("seed", range(4))
-def test_adaptive_picks_exact_winner(kind, seed):
+def test_adaptive_picks_exact_winner(kind, seed, cfg):
     prob = small_problem(seed, kind=kind)
     ref, g = select_direct(prob, {"name": "direct", "ordering": "MMD_AT_PLUS_A", "batch": 64})
-    sel = select_adaptive(prob, ADAPTIVE)
+    sel = select_adaptive(prob, cfg)
     assert sel.status in {"certified", "eps_certified"}
     chosen_g = g[np.flatnonzero(prob.candidates == sel.chosen)[0]]
     assert g.max() - chosen_g <= 1e-9 * g.max()
@@ -119,6 +125,72 @@ def test_exact_tie_needs_eps_rule():
     assert strict.status == "cap_unresolved"
     loose = select_adaptive(prob, ADAPTIVE)
     assert loose.status == "eps_certified" and loose.chosen in (0, 2)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_race_with_full_width_equals_round_robin(seed):
+    prob = small_problem(seed, kind="knn", tau=0.05)
+    rr = select_adaptive(prob, ADAPTIVE)
+    wide = select_adaptive(prob, {**RACE, "race_width": prob.candidates.size})
+    assert wide.chosen == rr.chosen and wide.status == rr.status
+    assert wide.work == rr.work
+
+
+@pytest.mark.parametrize("width", [1, 4])
+@pytest.mark.parametrize("seed", range(3))
+def test_race_final_intervals_contain_exact_scores(seed, width):
+    prob = small_problem(seed, kind="knn", tau=0.05)
+    g = dense_scores(prob)
+    for cfg in (ADAPTIVE, {**RACE, "race_width": width}):
+        sel = select_adaptive(prob, {**cfg, "keep_intervals": True})
+        tol = 1e-12 * max(1.0, g.max())
+        assert np.all(sel.extra["lo"] <= g + tol) and np.all(g <= sel.extra["hi"] + tol)
+
+
+def test_race_columns_rules():
+    from src.acquisition.selectors import _race_columns
+
+    lo = np.array([0.5, 0.9, 0.1, 0.2, 0.3])
+    hi = np.array([1.0, 1.2, 2.0, 0.4, 1.5])
+    active = np.ones(5, dtype=bool)
+    elig = active.copy()
+    # leader 1 (max lo), then challengers by largest hi, leader excluded from challengers
+    np.testing.assert_array_equal(_race_columns(elig, active, lo, hi, 2), [1, 2, 4])
+    # leader not eligible: its slot goes to the next challenger; ineligible never returned
+    elig[1] = elig[2] = False
+    np.testing.assert_array_equal(_race_columns(elig, active, lo, hi, 1), [4, 0])
+
+
+def test_race_saves_work_on_fixed_instance():
+    prob = small_problem(0, kind="grid", tau=0.05)
+    rr = select_adaptive(prob, ADAPTIVE)
+    race = select_adaptive(prob, {**RACE, "race_width": 4})
+    assert race.chosen == rr.chosen
+    assert race.work["matvecs"] < rr.work["matvecs"]
+
+
+def test_race_warmup_zero_and_tiny_cap_run():
+    prob = small_problem(1)
+    s0 = select_adaptive(prob, {**RACE, "warmup_chunks": 0})
+    assert s0.status in {"certified", "eps_certified"}
+    s1 = select_adaptive(prob, {**RACE, "max_iters": 1})
+    assert s1.status == "cap_unresolved" and s1.extra["iters_max"] <= ADAPTIVE["chunk"]
+
+
+def test_race_exact_tie_needs_eps_rule():
+    prob = path_problem()
+    strict = select_adaptive(prob, {**RACE, "eps_rel": 0.0, "max_iters": 30})
+    assert strict.status == "cap_unresolved"
+    loose = select_adaptive(prob, RACE)
+    assert loose.status == "eps_certified" and loose.chosen in (0, 2)
+
+
+@pytest.mark.parametrize(
+    "bad", [{"allocation": "bogus"}, {"race_width": 0}, {"max_iters": 0}, {"warmup_chunks": -1}]
+)
+def test_bad_adaptive_knobs_rejected(bad):
+    with pytest.raises(ValueError):
+        select_adaptive(path_problem(), {**RACE, **bad})
 
 
 def test_uniform_and_fixed_budget_run():

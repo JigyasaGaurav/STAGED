@@ -140,9 +140,37 @@ def select_fixed_budget(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     )
 
 
+def _race_columns(
+    eligible: np.ndarray, active: np.ndarray, lo: np.ndarray, hi: np.ndarray, width: int
+) -> np.ndarray:
+    """Columns to advance this round under racing (LUCB-style) allocation.
+
+    Leader b = argmax lower bound over all active columns; challengers = the `width`
+    eligible columns other than b with the largest upper bounds. Only these can change
+    whether the stop rule l_b > max_{j != b} h_j holds, so the rest wait. If b itself
+    cannot move (converged or capped), its slot goes to the next challenger. Intervals
+    of waiting columns stay valid (they only shrink by intersection), so certification
+    is unaffected; only the order in which work is spent changes.
+    """
+    idx = np.flatnonzero(eligible)  # (k,)
+    if idx.size <= width + 1:
+        return idx
+    alive = np.flatnonzero(active)
+    b = alive[np.argmax(lo[alive])]
+    if eligible[b]:
+        rest = idx[idx != b]
+        return np.concatenate(([b], rest[np.argsort(-hi[rest], kind="stable")[:width]]))
+    return idx[np.argsort(-hi[idx], kind="stable")[: width + 1]]
+
+
 def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     """Certified elimination. Intervals are intersected across checkpoints.
 
+    Allocation (cfg `allocation`, default round_robin):
+      round_robin    every active candidate gets `chunk` iterations per round.
+      race           after `warmup_chunks` round-robin rounds, only the leader and the
+                     `race_width` active candidates with the highest upper bounds are
+                     advanced (LUCB-style racing). race_width >= pool size = round_robin.
     Stop rules, checked after every chunk:
       certified      l_b > max_{j != b} h_j          (exact greedy maximizer)
       eps_certified  max_i h_i - l_b <= eps          (score regret <= eps)
@@ -156,6 +184,13 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     m = cand.size
     chunk, cap = int(cfg["chunk"]), int(cfg["max_iters"])
     eps_abs, eps_rel = float(cfg["eps_abs"]), float(cfg["eps_rel"])
+    allocation = cfg.get("allocation", "round_robin")
+    if allocation not in ("round_robin", "race"):
+        raise ValueError(f"unknown allocation {allocation!r}")
+    race_width = int(cfg.get("race_width", 1))
+    warmup = int(cfg.get("warmup_chunks", 1))
+    if chunk < 1 or cap < 1 or race_width < 1 or warmup < 0:
+        raise ValueError("need chunk >= 1, max_iters >= 1, race_width >= 1, warmup_chunks >= 0")
     work = WorkCounter()
     E = _unit_rhs(n, cand)
     solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work)
@@ -164,9 +199,18 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     active = np.ones(m, dtype=bool)
     trace: list[dict[str, Any]] = []
     status = "cap_unresolved"
+    rounds = 0
+    b, gap = 0, np.inf  # overwritten after the first round (round 0 always steps)
     while True:
-        act = np.flatnonzero(active)
+        eligible = active & ~solver.done & (solver.iters < cap)
+        if allocation == "race" and rounds >= warmup:
+            act = _race_columns(eligible, active, lo, hi, race_width)
+        else:
+            act = np.flatnonzero(eligible)
+        if act.size == 0:  # nothing left that can move: cap or exact convergence
+            break
         solver.step(act, chunk)
+        rounds += 1
         AX, Rres = solver.true_residual(act, E[:, act])
         l_new, h_new = score_intervals(
             solver.X[:, act], AX, Rres, cand[act], prob.targets, A_diag,
@@ -175,7 +219,8 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         lo[act] = np.maximum(lo[act], l_new)
         hi[act] = np.minimum(hi[act], h_new)
 
-        b = act[np.argmax(lo[act])]
+        alive = np.flatnonzero(active)
+        b = alive[np.argmax(lo[alive])]
         lb = lo[b]
         active &= hi >= lb  # retire candidates whose upper bound is below the best lower
         others = np.flatnonzero(active)
@@ -194,8 +239,6 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         if gap <= eps_abs + eps_rel * lb:
             status = "eps_certified"
             break
-        if solver.iters[active].max() >= cap or solver.done[active].all():
-            break
 
     return Selection(
         method=cfg["name"],
@@ -208,7 +251,11 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
             "final_gap": float(gap),
             "n_active_final": int(active.sum()),
             "iters_max": int(solver.iters.max()),
+            "iters_mean": float(solver.iters.mean()),
+            "rounds": rounds,
             "trace": trace,
+            # Final certified intervals, only on request (tests, diagnostics): (m,) each.
+            **({"lo": lo.copy(), "hi": hi.copy()} if cfg.get("keep_intervals", False) else {}),
         },
     )
 

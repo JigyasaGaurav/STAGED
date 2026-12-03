@@ -29,6 +29,22 @@ def git_commit() -> str | None:
         return None
 
 
+def git_dirty() -> bool | None:
+    """True if tracked files differ from HEAD, so results can be traced to clean code."""
+    try:
+        out = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        return bool(out.stdout.strip())
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def _provenance() -> dict[str, Any]:
+    return {"_git_commit": git_commit(), "_git_dirty": git_dirty()}
+
+
 def make_run_dir(cfg: dict[str, Any]) -> Path:
     """Create `results/<idea>/<YYYYMMDD>/<exp_name>/` and save the resolved config.
 
@@ -40,7 +56,7 @@ def make_run_dir(cfg: dict[str, Any]) -> Path:
     if out.get("run_dir"):
         run_dir = Path(out["run_dir"])
         run_dir.mkdir(parents=True, exist_ok=True)
-        write_json(run_dir / f"cfg_{out['shard']}.json", {**cfg, "_git_commit": git_commit()})
+        write_json(run_dir / f"cfg_{out['shard']}.json", {**cfg, **_provenance()})
         return run_dir
     base = Path(out.get("root", "results")) / out["idea"] / dt.date.today().strftime("%Y%m%d")
     run_dir = base / out["exp_name"]
@@ -49,7 +65,7 @@ def make_run_dir(cfg: dict[str, Any]) -> Path:
         run_dir = base / f"{out['exp_name']}_r{k}"
         k += 1
     run_dir.mkdir(parents=True)
-    write_json(run_dir / "cfg.json", {**cfg, "_git_commit": git_commit()})
+    write_json(run_dir / "cfg.json", {**cfg, **_provenance()})
     return run_dir
 
 
