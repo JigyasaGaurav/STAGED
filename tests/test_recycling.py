@@ -125,3 +125,35 @@ def test_unsafe_denominator_starts_cold():
     best = rec(prob, cfg).chosen
     s = rec(prob.observe(best), cfg)
     assert not s.extra["warm"] and s.extra["cold_reason"].startswith("unsafe SM denominator")
+
+
+def test_woodbury_nd_on_3d_grid_tracks_exact_winner():
+    """3D grid + nested-dissection Woodbury: exact picks, factor once, Cholesky flops on step 0."""
+    from src.gp.model import build_problem
+
+    cfg = {
+        "graph": {"kind": "grid", "dim": 3, "side": 5, "weight_low": 0.5, "weight_high": 1.5},
+        "gp": {"tau": 0.2, "sigma2": 0.5, "n_observed": 4},
+        "pool": {"kind": "all"},
+        "targets": {"kind": "all"},
+    }
+    prob = build_problem(cfg, np.random.default_rng(3))
+    nd = {"name": "w", "ordering": "ND_GRID", "nd_leaf": 2, "batch": 64}
+    wb, rec = WoodburyDirect(), RecycledAdaptive()
+    for step in range(4):
+        best = int(prob.candidates[np.argmax(dense_scores(prob))])
+        s = wb(prob, nd)
+        assert s.chosen == best and s.extra["refactored"] == (step == 0)
+        assert (s.extra["chol_factor_flops"] > 0) == (step == 0)
+        if step > 0:  # warm step: only the rank-1 column update, 2 n m flops
+            assert s.extra["chol_flops"] == 2.0 * prob.n * prob.candidates.size
+        assert select_direct(prob, nd)[0].chosen == best
+        s_rec = rec(prob, {**ADAPT, "winner_tol": 1e-10})
+        assert s_rec.status == "certified" and s_rec.chosen == best
+        prob = prob.observe(best)
+
+
+def test_nd_grid_rejects_non_grid_coords():
+    prob = small_problem(1, "knn")
+    with pytest.raises(ValueError):
+        WoodburyDirect()(prob, {"name": "w", "ordering": "ND_GRID", "batch": 64})

@@ -194,7 +194,7 @@ class WoodburyDirect:
 
     def __call__(self, prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         t0 = time.perf_counter()
-        factor_seconds, refactored = 0.0, True
+        factor_seconds, refactored, count_seconds = 0.0, True, 0.0
         old = self.prev
         if (
             old is not None
@@ -207,21 +207,30 @@ class WoodburyDirect:
                                                 prob.candidates):  # fmt: skip
                 self.S, _ = sm_recycle(self.S, None, int(hit[0]), b, prob.sigma2)
                 refactored = False
+                # Rank-1 update of the (n, m) column block: one outer product, ~2 n m flops.
+                step_flops, factor_flops = 2.0 * self.S.size, 0.0
         if refactored:
-            fac = factorize(prob.A, cfg["ordering"])
+            fac = factorize(prob.A, cfg["ordering"], prob.coords, int(cfg.get("nd_leaf", 2)))
             self.S = fac.solve_columns(prob.n, prob.candidates, int(cfg["batch"]))  # (n, m)
             self.factor_nnz, factor_seconds = fac.factor_nnz, fac.setup_seconds
+            # Cholesky-model flops (012): factor once + one dense-RHS solve per candidate. The
+            # dense-RHS count over-states unit-vector solves; factor_flops alone is a lower bound.
+            m = prob.candidates.size
+            factor_flops = fac.chol_factor_flops
+            step_flops = factor_flops + fac.chol_solve_flops_per_rhs * m
+            count_seconds = fac.count_seconds
         self.prev = prob
         g = exact_scores(self.S, prob.candidates, prob.targets, prob.sigma2)
         return Selection(
             method=cfg["name"],
             chosen=int(prob.candidates[np.argmax(g)]),
             status="exact",
-            wall_seconds=time.perf_counter() - t0,
+            wall_seconds=time.perf_counter() - t0 - count_seconds,  # minus flop bookkeeping
             work={"matvecs": 0, "check_matvecs": 0, "precond_applies": 0, "work_equiv": 0.0},
             peak_state_bytes=self.factor_nnz * 12 + self.S.nbytes,
             extra={"factor_nnz": self.factor_nnz, "refactored": refactored,
-                   "factor_seconds": factor_seconds},
+                   "factor_seconds": factor_seconds,
+                   "chol_flops": step_flops, "chol_factor_flops": factor_flops},
         )  # fmt: skip
 
 

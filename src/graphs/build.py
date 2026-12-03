@@ -14,19 +14,30 @@ from scipy.spatial import cKDTree
 
 
 def grid_graph(
-    side: int, rng: np.random.Generator, weight_low: float, weight_high: float
+    side: int, rng: np.random.Generator, weight_low: float, weight_high: float, dim: int = 2
 ) -> tuple[sp.csr_matrix, np.ndarray]:
-    """4-neighbour grid on side x side nodes with i.i.d. uniform edge weights."""
-    n = side * side
-    idx = np.arange(n).reshape(side, side)
-    rows = np.concatenate([idx[:, :-1].ravel(), idx[:-1, :].ravel()])  # right, down
-    cols = np.concatenate([idx[:, 1:].ravel(), idx[1:, :].ravel()])
-    w = rng.uniform(weight_low, weight_high, size=rows.size)
-    W = sp.coo_matrix((w, (rows, cols)), shape=(n, n))
+    """Nearest-neighbour grid on side^dim nodes with i.i.d. uniform edge weights.
+
+    dim=2 is the 5-point stencil, dim=3 the 7-point stencil (nested-dissection fill grows
+    like n^{4/3} there instead of n log n). For dim=2 the edge order is right-then-down as
+    before, so 2D graphs are unchanged for a given seed.
+    """
+    if dim not in (2, 3):
+        raise ValueError("grid dim must be 2 or 3")
+    n = side**dim
+    idx = np.arange(n).reshape((side,) * dim)
+    rows, cols = [], []
+    for ax in reversed(range(dim)):  # last axis first: right, then down (then depth)
+        lo, hi = [slice(None)] * dim, [slice(None)] * dim
+        lo[ax], hi[ax] = slice(None, -1), slice(1, None)
+        rows.append(idx[tuple(lo)].ravel())
+        cols.append(idx[tuple(hi)].ravel())
+    r_all, c_all = np.concatenate(rows), np.concatenate(cols)
+    w = rng.uniform(weight_low, weight_high, size=r_all.size)
+    W = sp.coo_matrix((w, (r_all, c_all)), shape=(n, n))
     W = (W + W.T).tocsr()
-    r, c = np.divmod(np.arange(n), side)
-    coords = np.stack([c, r], axis=1) / max(side - 1, 1)  # (n, 2)
-    return W, coords
+    coords = np.stack(np.unravel_index(np.arange(n), (side,) * dim)[::-1], axis=1)  # (n, dim)
+    return W, coords / max(side - 1, 1)  # x = last axis, as before
 
 
 def knn_graph(
@@ -53,7 +64,9 @@ def knn_graph(
 def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_matrix, np.ndarray]:
     kind = cfg["kind"]
     if kind == "grid":
-        return grid_graph(int(cfg["side"]), rng, cfg["weight_low"], cfg["weight_high"])
+        return grid_graph(
+            int(cfg["side"]), rng, cfg["weight_low"], cfg["weight_high"], int(cfg.get("dim", 2))
+        )
     if kind == "knn":
         return knn_graph(int(cfg["n"]), rng, int(cfg["k"]), cfg["lengthscale_factor"])
     raise ValueError(f"unknown graph kind: {kind}")
