@@ -16,11 +16,13 @@ from pathlib import Path
 from typing import Any
 
 
-def ratio_cell(path: Path, digits: int) -> str:
-    """'0.879 [0.86, 0.90]' from a compare json; '--' if the file is missing."""
+def ratio_cell(path: Path, digits: int, ci: bool = True) -> str:
+    """'0.879 [0.86, 0.90]' from a compare json ('0.879' if ci is False); '--' if missing."""
     if not path.exists():
         return "--"
     ov = json.loads(path.read_text())["overall"]
+    if not ci:
+        return f"${ov['geo_mean_ratio']:.{digits}f}$"
     lo, hi = ov["ci95"]
     return f"${ov['geo_mean_ratio']:.{digits}f}$ {{\\small $[{lo:.2f}, {hi:.2f}]$}}"
 
@@ -74,7 +76,10 @@ def render_table(spec: dict[str, Any], digits: int) -> str:
     cols = spec["columns"]
     lines = _header(spec, [spec.get("row_header", "")] + [c["header"] for c in cols])
     for row in spec["rows"]:
-        cells = [ratio_cell(Path(c["run_dir"]) / f"{row['compare']}.json", digits) for c in cols]
+        ci = bool(spec.get("ci", True))  # false: ratios only (wide tables)
+        cells = [
+            ratio_cell(Path(c["run_dir"]) / f"{row['compare']}.json", digits, ci) for c in cols
+        ]
         lines.append(" & ".join([row["label"], *cells]) + " \\\\")
     return "\n".join(lines + _FOOTER)
 
