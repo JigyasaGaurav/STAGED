@@ -1,0 +1,8 @@
+# 3D 7-point grids, n = 1000 .. 64000 (fill ~ n^{4/3}), two noise levels, pool 256.
+# ~8 min per seed (timing probe: 141 s at side 40, tau 0.1).
+base: _base.yaml
+output: {exp_name: scaling_3d_side10-40_tau}
+sweep:
+  graph.dim: [3]
+  graph.side: [10, 13, 16, 20, 25, 32, 40]
+  gp.tau: [1.0, 0.1]
