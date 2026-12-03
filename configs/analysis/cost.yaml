@@ -1,0 +1,7 @@
+# uv run python main.py --config configs/analysis/cost.yaml run_dir=<results/...>
+task: cost_table
+run_dir: ???
+vec_flops: 11.0          # per column-iteration vector flops of Jacobi PCG (dots, axpys, scale)
+size_keys: [graph.side]  # sweep keys that set n; the rest define the curve families
+out_name: cost_table
+plots: true

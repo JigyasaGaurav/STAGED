@@ -45,15 +45,22 @@ def _path_analysis(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _cost_table(cfg, run_dir):
+    from src.analysis.cost import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
+    "cost_table": _cost_table,
     "summarize": _summarize,
     "compare": _compare,
     "gap_analysis": _gap_analysis,
     "path_analysis": _path_analysis,
 }
 # Analysis tasks read existing run dirs; they never create one.
-ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis"}
+ANALYSIS_TASKS = {"cost_table", "summarize", "compare", "gap_analysis", "path_analysis"}
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -81,6 +81,8 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
             "factor_nnz": fac.factor_nnz,
             "factor_ordering": fac.ordering,
             "factor_seconds": fac.setup_seconds,
+            "factor_flops": fac.factor_flops,
+            "solve_flops": fac.solve_flops_per_rhs * prob.candidates.size,
             "solves": int(prob.candidates.size),
         },
     )
