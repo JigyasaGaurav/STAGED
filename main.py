@@ -45,15 +45,22 @@ def _path_analysis(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _precond_spectrum(cfg, run_dir):
+    from src.analysis.precond_spectrum import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
     "compare": _compare,
     "gap_analysis": _gap_analysis,
     "path_analysis": _path_analysis,
+    "precond_spectrum": _precond_spectrum,
 }
 # Analysis tasks read existing run dirs; they never create one.
-ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis"}
+ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis", "precond_spectrum"}
 
 
 def main(argv: list[str] | None = None) -> None:

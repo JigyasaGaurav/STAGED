@@ -1,0 +1,5 @@
+# kappa(M^-1 A) per distinct preconditioner of an acquire run, on its own instances (dense, n <= 4096).
+# uv run python main.py --config configs/analysis/precond_spectrum.yaml run_dir=<results/...> [seeds=[3407]]
+task: precond_spectrum
+run_dir: ???
+seeds: null   # null -> every seed of the run

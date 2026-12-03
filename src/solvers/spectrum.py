@@ -40,3 +40,18 @@ def condition_numbers(A: sp.csr_matrix) -> dict[str, float]:
         lo, hi = _extremes(sp.csr_matrix(B))
         out[f"kappa_{name}"] = hi / lo
     return out
+
+
+def preconditioned_extremes(A: sp.csr_matrix, M_apply) -> tuple[float, float]:
+    """Extreme eigenvalues of M^{-1} A for an SPD preconditioner given by its apply map.
+
+    Dense: M^{-1} = apply(I) = C C^T (Cholesky), and M^{-1} A has the spectrum of C^T A C.
+    Analysis only (n <= DENSE_MAX_N); costs a few dense O(n^3) operations.
+    """
+    n = A.shape[0]
+    if n > DENSE_MAX_N:
+        raise ValueError(f"preconditioned spectrum is dense-only (n={n} > {DENSE_MAX_N})")
+    Minv = M_apply(np.eye(n))  # (n, n)
+    C = np.linalg.cholesky(0.5 * (Minv + Minv.T))  # symmetrize round-off before factoring
+    ev = np.linalg.eigvalsh(C.T @ (A @ C))  # (n,)
+    return float(ev[0]), float(ev[-1])
