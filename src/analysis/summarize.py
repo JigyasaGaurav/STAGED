@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from src.analysis.plots import interval_trace, work_vs_error
+from src.analysis.plots import interval_trace, work_by_step, work_vs_error
 from src.utils.io import write_json
 
 NUMERIC = [
@@ -93,6 +93,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     if cfg.get("plots", True):
         work_vs_error(records, run_cfg, run_dir)
         interval_trace(records, run_cfg, run_dir)
+        work_by_step(records, run_cfg, run_dir)
     write_json(run_dir / "summary.json", rows)
     (run_dir / "summary.md").write_text(to_markdown(rows, sweep_keys))
     print((run_dir / "summary.md").read_text())
