@@ -53,25 +53,82 @@ def grid_graph(
     return W, coords / max(side - 1, 1)  # x = last axis, as before
 
 
+def knn_weights(
+    pts: np.ndarray, k: int, lengthscale_factor: float, bandwidth: str = "global"
+) -> sp.csr_matrix:
+    """Symmetrized k-NN adjacency with Gaussian weights on points (n, d) -> (n, n).
+
+    global: w_ij = exp(-|p_i - p_j|^2 / ell^2), ell = factor * median k-NN distance, so
+        weights stay O(1) across sizes and units. Suits roughly uniform densities.
+    local: self-tuning w_ij = exp(-|p_i - p_j|^2 / (factor^2 s_i s_j)), s_i = distance from i
+        to its k-th neighbour (Zelnik-Manor & Perona, NIPS 2004). Needed for clustered real
+        layouts, where a global ell makes remote nodes' weights underflow to 0 (isolated nodes
+        then tie exactly at the prior score).
+    """
+    n = pts.shape[0]
+    dist, nbr = cKDTree(pts).query(pts, k=k + 1)  # (n, k+1); column 0 is the point itself
+    dist, nbr = dist[:, 1:], nbr[:, 1:]  # (n, k)
+    if bandwidth == "global":
+        ell = lengthscale_factor * np.median(dist)
+        w = np.exp(-((dist / ell) ** 2)).ravel()  # same rounding as before the refactor (006)
+    elif bandwidth == "local":
+        s = dist[:, -1]  # (n,) k-th neighbour distance
+        if s.min() <= 0.0:
+            raise ValueError("local bandwidth needs distinct points (raise min_dist_km)")
+        scale2 = lengthscale_factor**2 * s[:, None] * s[nbr]  # (n, k), symmetric in (i, j)
+        w = np.exp(-(dist**2) / scale2).ravel()
+    else:
+        raise ValueError(f"unknown bandwidth: {bandwidth}")
+    rows = np.repeat(np.arange(n), k)
+    W = sp.coo_matrix((w, (rows, nbr.ravel())), shape=(n, n)).tocsr()
+    return W.maximum(W.T).tocsr()  # symmetrize: keep edge if either endpoint lists it
+
+
+def _finish(W: sp.csr_matrix) -> sp.csr_matrix:
+    W.setdiag(0.0)
+    W.eliminate_zeros()
+    return W
+
+
 def knn_graph(
     n: int, rng: np.random.Generator, k: int, lengthscale_factor: float
 ) -> tuple[sp.csr_matrix, np.ndarray]:
-    """Symmetrized k-NN graph on uniform points with Gaussian edge weights.
-
-    Weight w_ij = exp(-|p_i - p_j|^2 / ell^2) with ell = factor * median k-NN distance,
-    so weights stay O(1) across sizes.
-    """
+    """Symmetrized k-NN graph on uniform points in the unit square."""
     pts = rng.uniform(size=(n, 2))  # (n, 2)
-    dist, nbr = cKDTree(pts).query(pts, k=k + 1)  # (n, k+1); column 0 is the point itself
-    dist, nbr = dist[:, 1:], nbr[:, 1:]
-    ell = lengthscale_factor * np.median(dist)
-    w = np.exp(-((dist / ell) ** 2)).ravel()
-    rows = np.repeat(np.arange(n), k)
-    W = sp.coo_matrix((w, (rows, nbr.ravel())), shape=(n, n)).tocsr()
-    W = W.maximum(W.T).tocsr()  # symmetrize: keep edge if either endpoint lists it
-    W.setdiag(0.0)
-    W.eliminate_zeros()
-    return W, pts
+    return _finish(knn_weights(pts, k, lengthscale_factor)), pts
+
+
+def unit_box(pts: np.ndarray) -> np.ndarray:
+    """Shift/scale (n, d) points into [0, 1]^d with the aspect ratio kept."""
+    lo = pts.min(axis=0)
+    return (pts - lo) / (pts.max(axis=0) - lo).max()
+
+
+def stations_knn_graph(cfg: dict[str, Any]) -> tuple[sp.csr_matrix, np.ndarray]:
+    """k-NN graph on real station coordinates (GHCN-Daily list: one US state, or a country/box).
+
+    Deterministic: the seed changes observations, not the graph. Coordinates returned in
+    the unit box (aspect kept) so region targets use the same convention as synthetic graphs.
+    """
+    from src.data.ghcn import load_station_points
+
+    if cfg.get("weight_jitter") is not None:
+        raise ValueError("stations_knn does not support weight_jitter")
+
+    max_nodes = cfg.get("max_nodes")
+    pts = load_station_points(
+        cfg["path"],
+        cfg.get("state"),
+        float(cfg.get("min_dist_km", 0.1)),
+        cfg.get("id_prefix"),
+        cfg.get("box"),
+        cfg.get("projection", "equirect"),
+        None if max_nodes is None else int(max_nodes),
+        int(cfg.get("subsample_seed", 0)),
+    )
+    bw = cfg.get("bandwidth", "global")
+    W = knn_weights(pts, int(cfg["k"]), cfg["lengthscale_factor"], bw)  # km; scale-free
+    return _finish(W), unit_box(pts)
 
 
 def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_matrix, np.ndarray]:
@@ -87,4 +144,6 @@ def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_m
         )
     if kind == "knn":
         return knn_graph(int(cfg["n"]), rng, int(cfg["k"]), cfg["lengthscale_factor"])
+    if kind == "stations_knn":
+        return stations_knn_graph(cfg)
     raise ValueError(f"unknown graph kind: {kind}")
