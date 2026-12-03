@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -385,3 +386,19 @@ def run(cfg: dict[str, Any], run_dir: Path | None = None) -> None:
     for nid, p in problems:
         print(f"warning: {nid}: {p}")
     print(f"tracker: {len(state['nodes'])} nodes -> {out_html}")
+    enc = cfg.get("encrypted") or {}
+    if enc.get("out_html"):
+        # Password from an environment variable or a private file, never from the config itself.
+        pw = os.environ.get(enc.get("password_env", "TRACKER_PASSWORD"), "")
+        pw_file = enc.get("password_file")
+        if not pw and pw_file and Path(pw_file).exists():
+            pw = Path(pw_file).read_text().strip()
+        if not pw:
+            print("encrypted copy skipped: no password (set the env var or password_file)")
+        else:
+            from src.tracker.encrypt import write_encrypted
+
+            write_encrypted(
+                out_html, Path(enc["out_html"]), pw, int(enc.get("iterations", 600_000))
+            )
+            print(f"tracker: encrypted copy -> {enc['out_html']}")
