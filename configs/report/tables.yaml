@@ -1,0 +1,35 @@
+# Report tables from paired comparisons (compare task outputs) in results/.
+# uv run python main.py --config configs/report/tables.yaml   (or scripts/make_tables.sh)
+task: make_tables
+out_dir: paper/tables
+digits: 3
+tables:
+  - name: racing
+    caption: >-
+      Racing (leader plus 16 challengers per round) versus round robin, certified selection, one greedy
+      step. Paired geometric-mean ratio over sweep instances (5 seeds), bootstrap 95\% interval.
+      Ratios below 1 favour the first method.
+    row_header: Ratio
+    columns:
+      - {header: "2D grid", run_dir: results/racing/20261203/sweep_grid_r1}
+      - {header: "kNN graph", run_dir: results/racing/20261203/sweep_knn_r1}
+    rows:
+      - {label: "work, race / round robin", compare: compare_race_w16_vs_adaptive_rr}
+      - {label: "wall, race / round robin", compare: compare_race_w16_vs_adaptive_rr_wall_seconds}
+      - {label: "work, race / uniform $10^{-2}$", compare: compare_race_w16_vs_uniform_1e-2}
+  - name: recycling
+    caption: >-
+      Recycling solves across a 10-step greedy batch. Totals per batch, paired geometric-mean ratio over
+      60 batches (12 sweep points, 5 seeds), bootstrap 95\% interval. ``rec'' = warm start from the
+      previous step; uniform = every candidate solved to residual $10^{-2}$ (no certificate).
+    row_header: Ratio
+    columns:
+      - {header: "2D grid", run_dir: results/recycled-greedy-v2/20261203/steps_grid}
+      - {header: "kNN graph", run_dir: results/recycled-greedy-v2/20261203/steps_knn}
+    rows:
+      - {label: "work, rec / cold (certified)", compare: compare_rec_rr_vs_adaptive_rr_batch}
+      - {label: "work, rec+race / cold", compare: compare_rec_race_w16_vs_adaptive_rr_batch}
+      - {label: "work, rec / cold (uniform)", compare: compare_rec_uniform_1e-2_vs_uniform_1e-2_batch}
+      - {label: "work, rec certified / rec uniform", compare: compare_rec_rr_vs_rec_uniform_1e-2_batch}
+      - {label: "wall, rec+race / cold", compare: compare_rec_race_w16_vs_adaptive_rr_wall_seconds_batch}
+      - {label: "wall, rec+race / Woodbury LU", compare: compare_rec_race_w16_vs_woodbury_lu_wall_seconds_batch}
