@@ -21,3 +21,10 @@ log_limit: 40            # newest loop_log events shown in the timeline
 # redact_file is an optional private YAML mapping of the same form, merged under `redact`.
 redact: {}
 redact_file: ${docs_root}/tree/redact.yaml
+# Password-protected copy for public hosting (homepage). Disabled while out_html is null.
+# The password comes from $TRACKER_PASSWORD or password_file (a private file, chmod 600).
+encrypted:
+  out_html: null
+  password_env: TRACKER_PASSWORD
+  password_file: ${docs_root}/tree/.tracker_password
+  iterations: 600000
