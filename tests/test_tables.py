@@ -49,3 +49,13 @@ def test_records_labels_map_raw_values(tmp_path):
                 {"header": "v", "field": "v", "fmt": ".1f"}]}  # fmt: skip
     body = [ln for ln in render_table(spec, 3).splitlines() if ln.endswith("\\\\")][1:]
     assert body == ["fixed, 10 it. & 1.0 \\\\", "other_x & 0.0 \\\\"]
+
+
+def test_records_concatenate_several_sources(tmp_path):
+    for i, n in enumerate([30, 10]):
+        (tmp_path / f"t{i}.json").write_text(json.dumps({"rows": [{"n": n}]}))
+    spec = {"name": "r", "caption": "c", "kind": "records", "key": "rows", "sort": ["n"],
+            "source": [str(tmp_path / "t0.json"), str(tmp_path / "t1.json")],
+            "columns": [{"header": "n", "field": "n", "fmt": "d"}]}  # fmt: skip
+    body = [ln for ln in render_table(spec, 3).splitlines() if ln.endswith("\\\\")][1:]
+    assert body == ["10 \\\\", "30 \\\\"]

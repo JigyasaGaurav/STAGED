@@ -44,8 +44,11 @@ _FOOTER = ["\\bottomrule", "\\end{tabular}", "\\end{table}", ""]
 
 def select_records(spec: dict[str, Any]) -> list[dict[str, Any]]:
     """Entries of `source`[`key`] matching every `where` field, sorted by `sort` fields."""
-    data = json.loads(Path(spec["source"]).read_text())
-    recs = data[spec["key"]] if spec.get("key") else data
+    srcs = spec["source"] if isinstance(spec["source"], list) else [spec["source"]]
+    recs = []
+    for src in srcs:  # several runs (e.g. a sweep plus one larger point) concatenate
+        data = json.loads(Path(src).read_text())
+        recs += data[spec["key"]] if spec.get("key") else data
     where = {k: v if isinstance(v, list) else [v] for k, v in (spec.get("where") or {}).items()}
     recs = [r for r in recs if all(r.get(k) in vals for k, vals in where.items())]
     return sorted(recs, key=lambda r: tuple(r[k] for k in spec.get("sort", [])))
