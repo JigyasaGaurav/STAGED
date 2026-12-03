@@ -1,0 +1,30 @@
+# 014 eps-greedy: certified elimination with a relative regret tolerance eps.
+# Stop rule (src/acquisition/selectors.py `eliminate`): max_i h_i - l_b <= eps_rel * l_b.
+# Then g* <= (1 + eps) l_b <= (1 + eps) g_b, so each pick is a (1 - eps)-approximate greedy
+# step with a certificate. Sweep eps against uniform-tolerance and fixed-budget PCG to get
+# the work vs worst-case-regret frontier. Each method also follows its own greedy path.
+# Hypotheses fixed before the run: resources/docs/agents/014_20261203_eps-greedy.md.
+base: ../certified-pcg/_base.yaml
+output: {idea: eps-greedy, exp_name: CHANGE_ME}
+greedy_steps: 5
+greedy_mode: own_path
+methods:
+  - {name: cert_strict, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: cert_eps1e-4, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-4,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: cert_eps1e-3, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-3,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: cert_eps1e-2, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-2,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: cert_eps3e-2, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 3.0e-2,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: cert_eps1e-1, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-1,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: uniform_1e-1, type: uniform_pcg, tol: 1.0e-1, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: uniform_3e-2, type: uniform_pcg, tol: 3.0e-2, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: uniform_1e-3, type: uniform_pcg, tol: 1.0e-3, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: fixed_5, type: fixed_budget, iters: 5, precond: {kind: jacobi}}
+  - {name: fixed_10, type: fixed_budget, iters: 10, precond: {kind: jacobi}}
+  - {name: fixed_20, type: fixed_budget, iters: 20, precond: {kind: jacobi}}

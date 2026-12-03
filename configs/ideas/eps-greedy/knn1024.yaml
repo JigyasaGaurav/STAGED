@@ -1,0 +1,12 @@
+# Near ties: 006 mirror-symmetric k-NN (n = 1024) with edge-weight jitter j (j = 0: exact ties).
+base: _base.yaml
+output: {exp_name: knn1024_jitter_tau_5steps}
+seeds: [3407, 3408, 3409, 3410, 3411, 3412, 3413, 3414, 3415, 3416]
+problem:
+  graph: {kind: mirror_knn, n: 1024, k: 8, lengthscale_factor: 1.0, weight_jitter: 0.0}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 0}
+  pool: {kind: all}
+  targets: {kind: all}
+sweep:
+  graph.weight_jitter: [0.0, 1.0e-4, 1.0e-2]
+  gp.tau: [1.0, 0.1]

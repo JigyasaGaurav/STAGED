@@ -1,0 +1,5 @@
+# MN GHCN, tau = 1 half of mn2923.yaml (one sweep point per seed shard keeps shards < 30 min).
+base: mn2923.yaml
+output: {exp_name: mn2923_obs30_tau1_5steps}
+sweep:
+  gp.tau: [1]

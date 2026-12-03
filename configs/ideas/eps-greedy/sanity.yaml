@@ -1,0 +1,10 @@
+# Sanity: small grid, 1 seed, 2 steps. Strict must match direct exactly; every cert_eps pick
+# must satisfy rel_regret <= eps.
+base: _base.yaml
+output: {exp_name: sanity_grid16}
+seeds: [3407]
+greedy_steps: 2
+problem:
+  graph: {kind: grid, side: 16, weight_low: 0.5, weight_high: 1.5}
+sweep:
+  gp.tau: [1.0, 0.05]

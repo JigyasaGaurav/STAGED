@@ -1,0 +1,9 @@
+# 2D grid n = 4096 (002 problem), random weights, all/region targets x fast/slow prior.
+base: _base.yaml
+output: {exp_name: grid64_tau_targets_5steps}
+problem:
+  graph: {kind: grid, side: 64, weight_low: 0.5, weight_high: 1.5}
+  pool: {kind: random, size: 256}
+sweep:
+  gp.tau: [1.0, 0.05]
+  targets.kind: [all, region]
