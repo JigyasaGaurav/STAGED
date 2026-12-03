@@ -23,6 +23,10 @@ class DirectFactor:
     setup_seconds: float
     factor_flops: float
     solve_flops_per_rhs: float
+    chol_factor_flops: float = float("nan")
+    chol_solve_flops_per_rhs: float = float("nan")
+    chol_nnz: int = 0
+    perm: np.ndarray | None = None  # elimination order if A was permuted before SuperLU
 
     def solve_columns(self, n: int, cols: np.ndarray, batch: int) -> np.ndarray:
         """Return A^{-1}[:, cols] (n, |cols|), solving in batches of unit vectors."""
@@ -31,7 +35,11 @@ class DirectFactor:
             c = cols[s : s + batch]
             E = np.zeros((n, c.size))
             E[c, np.arange(c.size)] = 1.0
-            out[:, s : s + c.size] = self.lu.solve(E)  # type: ignore[attr-defined]
+            if self.perm is None:
+                out[:, s : s + c.size] = self.lu.solve(E)  # type: ignore[attr-defined]
+            else:  # (P A P^T)(P x) = P e
+                Y = self.lu.solve(E[self.perm])  # type: ignore[attr-defined]
+                out[self.perm, s : s + c.size] = Y
         return out
 
 
@@ -56,19 +64,49 @@ def lu_flop_counts(L: sp.spmatrix, U: sp.spmatrix) -> tuple[float, float]:
     return factor, solve
 
 
-def factorize(A: sp.csr_matrix, ordering: str) -> DirectFactor:
-    """Factor A with SuperLU. ordering in {NATURAL, MMD_AT_PLUS_A, COLAMD, MMD_ATA}.
+def cholesky_flop_counts(L: sp.spmatrix) -> tuple[float, float, int]:
+    """Cholesky flops, per-RHS solve flops and nnz(L) for the pattern of SuperLU's L.
+
+    With diagonal pivoting on SPD A (SymmetricMode, diag_pivot_thresh 0) the strictly lower
+    pattern of L is the Cholesky pattern. Column k with c_k off-diagonal entries costs one
+    sqrt, c_k divisions and c_k (c_k + 1) / 2 multiply-adds for the lower triangle of its
+    rank-1 update: n + sum(c_k^2 + 2 c_k) flops. A solve is two triangular sweeps,
+    2 (2 sum c_k + n) flops.
+    """
+    Lc = sp.csc_matrix(L)
+    c = (np.diff(Lc.indptr) - (Lc.diagonal() != 0)).astype(np.float64)  # (n,)
+    n = Lc.shape[0]
+    return float(n + np.sum(c * c + 2.0 * c)), float(4.0 * c.sum() + 2.0 * n), int(c.sum() + n)
+
+
+def factorize(
+    A: sp.csr_matrix, ordering: str, coords: np.ndarray | None = None, nd_leaf: int = 2
+) -> DirectFactor:
+    """Factor A with SuperLU. ordering in {NATURAL, MMD_AT_PLUS_A, COLAMD, MMD_ATA, ND_GRID}.
 
     For SPD A, symmetric_mode with an A + A^T ordering keeps pivots on the diagonal,
-    which is the closest SuperLU gets to a Cholesky-style elimination.
+    which is the closest SuperLU gets to a Cholesky-style elimination. ND_GRID (grids only,
+    needs coords) permutes A by geometric nested dissection and factors with NATURAL order;
+    the ordering time is included in setup_seconds.
     """
     t0 = time.perf_counter()
+    perm = None
+    if ordering == "ND_GRID":
+        from src.solvers.ordering import grid_nested_dissection, grid_shape_from_coords
+
+        if coords is None:
+            raise ValueError("ND_GRID needs node coordinates")
+        perm = grid_nested_dissection(grid_shape_from_coords(coords), nd_leaf)
+        A = A[perm][:, perm]
     lu = splu(
         A.tocsc(),
-        permc_spec=ordering,
+        permc_spec="NATURAL" if perm is not None else ordering,
         diag_pivot_thresh=0.0,
         options={"SymmetricMode": True},
     )
     setup = time.perf_counter() - t0
     f_flops, s_flops = lu_flop_counts(lu.L, lu.U)
-    return DirectFactor(lu, ordering, int(lu.L.nnz + lu.U.nnz), setup, f_flops, s_flops)
+    cf, cs, cn = cholesky_flop_counts(lu.L)
+    return DirectFactor(
+        lu, ordering, int(lu.L.nnz + lu.U.nnz), setup, f_flops, s_flops, cf, cs, cn, perm
+    )

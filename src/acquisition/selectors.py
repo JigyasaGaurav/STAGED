@@ -66,7 +66,7 @@ def _unit_rhs(n: int, cand: np.ndarray) -> np.ndarray:
 def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection, np.ndarray]:
     """Exact reference. Also returns the exact score vector over prob.candidates."""
     t0 = time.perf_counter()
-    fac = factorize(prob.A, cfg["ordering"])
+    fac = factorize(prob.A, cfg["ordering"], prob.coords, int(cfg.get("nd_leaf", 2)))
     S = fac.solve_columns(prob.n, prob.candidates, int(cfg["batch"]))  # (n, m)
     g = exact_scores(S, prob.candidates, prob.targets, prob.sigma2)
     wall = time.perf_counter() - t0
@@ -83,6 +83,9 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
             "factor_seconds": fac.setup_seconds,
             "factor_flops": fac.factor_flops,
             "solve_flops": fac.solve_flops_per_rhs * prob.candidates.size,
+            "chol_factor_flops": fac.chol_factor_flops,
+            "chol_solve_flops": fac.chol_solve_flops_per_rhs * prob.candidates.size,
+            "chol_nnz": fac.chol_nnz,
             "solves": int(prob.candidates.size),
         },
     )

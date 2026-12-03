@@ -39,8 +39,20 @@ def pcg_flops(r: dict[str, Any], vec_flops: float) -> float:
     return 2.0 * r["nnz"] * r["work_equiv"] + vec_flops * r["n"] * r["matvecs"]
 
 
-def direct_flops(r: dict[str, Any]) -> float:
-    return r["factor_flops"] + r["solve_flops"]
+# Direct-solver flop models: record fields for (factor, solve over the pool, factor nnz).
+# "lu" = SuperLU elimination counts; "cholesky" = the same pattern counted as a Cholesky
+# factorization (about half the LU flops), the fair cost of a direct solver on SPD A.
+FLOP_FIELDS = {
+    "lu": ("factor_flops", "solve_flops", "factor_nnz"),
+    "cholesky": ("chol_factor_flops", "chol_solve_flops", "chol_nnz"),
+}
+
+
+def direct_flops(r: dict[str, Any], model: str = "lu") -> float:
+    f, s, _ = FLOP_FIELDS[model]
+    if f not in r:
+        raise KeyError(f"flop_model {model!r} needs field {f!r} (run predates it)")
+    return r[f] + r[s]
 
 
 def break_even_pool(factor: float, solve_per_rhs: float, pcg_per_cand: float) -> float:
@@ -58,9 +70,18 @@ def loglog_slope(n: np.ndarray, y: np.ndarray) -> float:
 
 
 def analyze(
-    records: list[dict[str, Any]], group_keys: list[str], direct_name: str, vec_flops: float
+    records: list[dict[str, Any]],
+    group_keys: list[str],
+    direct_name: str,
+    vec_flops: float,
+    flop_model: str = "lu",
 ) -> list[dict[str, Any]]:
-    """One row per (group, method): medians over seeds of flops and wall."""
+    """One row per (group, method): medians over seeds of flops and wall.
+
+    Every factor-based method (records carrying factor_flops) is costed as direct; ratios
+    are against `direct_name`.
+    """
+    ff, sf, nf = FLOP_FIELDS[flop_model]
     groups: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
     for r in records:
         if r.get("step", 0) != 0:
@@ -68,9 +89,8 @@ def analyze(
         groups[(*(r.get(k) for k in group_keys), r["method"])].append(r)
     rows = []
     for key, rs in groups.items():
-        method = key[-1]
-        is_direct = method == direct_name
-        flops = [direct_flops(r) if is_direct else pcg_flops(r, vec_flops) for r in rs]
+        is_direct = "factor_flops" in rs[0]
+        flops = [direct_flops(r, flop_model) if is_direct else pcg_flops(r, vec_flops) for r in rs]
         row: dict[str, Any] = dict(zip([*group_keys, "method"], key, strict=True))
         row.update({
             "n": int(rs[0]["n"]), "nnz": int(np.median([r["nnz"] for r in rs])),
@@ -80,21 +100,35 @@ def analyze(
             "best_rate": float(np.mean([r["is_best"] for r in rs])),
         })  # fmt: skip
         if is_direct:
-            row["factor_flops"] = float(np.median([r["factor_flops"] for r in rs]))
-            row["solve_flops"] = float(np.median([r["solve_flops"] for r in rs]))
-            row["factor_nnz"] = float(np.median([r["factor_nnz"] for r in rs]))
+            row["factor_flops"] = float(np.median([r[ff] for r in rs]))
+            row["solve_flops"] = float(np.median([r[sf] for r in rs]))
+            row["factor_nnz"] = float(np.median([r[nf] for r in rs]))
             row["factor_seconds"] = float(np.median([r["factor_seconds"] for r in rs]))
+            # both models side by side (wall is always SuperLU's LU, which ignores symmetry)
+            for m in FLOP_FIELDS:
+                if FLOP_FIELDS[m][0] in rs[0]:
+                    row[f"{m}_flops"] = float(np.median([direct_flops(r, m) for r in rs]))
         else:
             row["work_equiv"] = float(np.median([r["work_equiv"] for r in rs]))
         rows.append(row)
     # Ratios and break-even pool sizes against the direct row of the same group.
+    # Best direct = cheapest factor-based method of the group under flop_model.
     direct = {tuple(r[k] for k in group_keys): r for r in rows if r["method"] == direct_name}
+    best: dict[tuple, float] = {}
     for r in rows:
-        d = direct.get(tuple(r[k] for k in group_keys))
+        if "factor_flops" in r:
+            g = tuple(r[k] for k in group_keys)
+            best[g] = min(best.get(g, float("inf")), r["flops"])
+    for r in rows:
+        g = tuple(r[k] for k in group_keys)
+        d = direct.get(g)
         if d is None or r["method"] == direct_name:
             continue
         r["flops_ratio_vs_direct"] = r["flops"] / d["flops"]
         r["wall_ratio_vs_direct"] = r["wall_seconds"] / d["wall_seconds"]
+        if "factor_flops" in r:
+            continue  # direct vs direct: no break-even pool
+        r["flops_ratio_vs_best_direct"] = r["flops"] / best[g]
         r["break_even_pool"] = break_even_pool(
             d["factor_flops"], d["solve_flops"] / d["m"], r["flops"] / r["m"]
         )
@@ -115,7 +149,7 @@ def fit_exponents(
         e["n_range"] = [int(n.min()), int(n.max())]
         e["flops_exp"] = loglog_slope(n, np.array([r["flops"] for r in rs]))
         e["wall_exp"] = loglog_slope(n, np.array([r["wall_seconds"] for r in rs]))
-        if key[-1] == direct_name:
+        if "factor_flops" in rs[0]:
             e["factor_flops_exp"] = loglog_slope(n, np.array([r["factor_flops"] for r in rs]))
             e["factor_nnz_exp"] = loglog_slope(n, np.array([r["factor_nnz"] for r in rs]))
         out.append(e)
@@ -130,17 +164,19 @@ def to_markdown(
     rows: list[dict[str, Any]], exps: list[dict[str, Any]], group_keys: list[str], direct: str
 ) -> str:
     rows = sorted(rows, key=lambda r: (*(str(r[k]) for k in group_keys), r["method"] != direct))
-    head = [*group_keys, "method", "n", "m", "seeds", "flops", "wall_s", "flops/LU", "wall/LU",
-            "m* (LU wins above)", "best", "factor nnz / flops / s"]  # fmt: skip
+    head = [*group_keys, "method", "n", "m", "seeds", "flops", "wall_s", "flops/ref", "wall/ref",
+            "flops/best direct", "m* (ref wins above)", "best",
+            "factor nnz / flops / s"]  # fmt: skip
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
         cells = [str(r[k]) for k in group_keys] + [
             r["method"], str(r["n"]), str(r["m"]), str(r["n_seeds"]), _fmt(r["flops"]),
             _fmt(r["wall_seconds"]), _fmt(r.get("flops_ratio_vs_direct", float("nan"))),
             _fmt(r.get("wall_ratio_vs_direct", float("nan"))),
+            _fmt(r.get("flops_ratio_vs_best_direct", float("nan"))),
             _fmt(r.get("break_even_pool", float("nan"))), f"{r['best_rate']:.2f}",
             (f"{_fmt(r['factor_nnz'])} / {_fmt(r['factor_flops'])} / {_fmt(r['factor_seconds'])}"
-             if r["method"] == direct else ""),
+             if "factor_flops" in r else ""),
         ]  # fmt: skip
         lines.append("| " + " | ".join(cells) + " |")
     lines += ["", "Exponents b in y ~ n^b (log-log least squares over the sizes run):", ""]
@@ -183,11 +219,17 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     run_cfg = json.loads((run_dir / "cfg.json").read_text())
     group_keys = list((run_cfg.get("sweep") or {}).keys())
     family_keys = [k for k in group_keys if k not in cfg.get("size_keys", ["graph.side"])]
-    direct = run_cfg["direct"]["name"]
-    rows = analyze(load_records(run_dir), group_keys, direct, float(cfg.get("vec_flops", 11.0)))
+    direct = cfg.get("direct_name") or run_cfg["direct"]["name"]
+    model = cfg.get("flop_model", "lu")
+    rows = analyze(
+        load_records(run_dir), group_keys, direct, float(cfg.get("vec_flops", 11.0)), model
+    )
     exps = fit_exponents(rows, family_keys, direct)
     name = cfg.get("out_name", "cost_table")
-    write_json(run_dir / f"{name}.json", {"rows": rows, "exponents": exps})
+    write_json(
+        run_dir / f"{name}.json",
+        {"rows": rows, "exponents": exps, "direct_name": direct, "flop_model": model},
+    )
     (run_dir / f"{name}.md").write_text(to_markdown(rows, exps, group_keys, direct))
     if cfg.get("plots", True):
         plot(rows, family_keys, run_dir / f"{name}.pdf")
