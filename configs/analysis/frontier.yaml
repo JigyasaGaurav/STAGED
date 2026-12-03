@@ -1,0 +1,9 @@
+# Work vs worst-case regret frontier (eps-certified vs uniform tolerance vs fixed budget).
+# uv run python main.py --config configs/analysis/frontier.yaml 'run_dirs=[results/...]'
+task: frontier
+run_dirs: ???
+reference: cert_strict   # work ratios are paired against this method
+check_slack: 1.0e-12     # rounding allowance for wrong-pick and eps-guarantee checks
+plot_floor: 1.0e-16      # zero regret is drawn at this value on the log axis
+n_boot: 2000
+seed: 3407

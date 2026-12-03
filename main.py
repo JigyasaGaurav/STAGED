@@ -45,15 +45,22 @@ def _path_analysis(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _frontier(cfg, run_dir):
+    from src.analysis.frontier import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
     "compare": _compare,
     "gap_analysis": _gap_analysis,
     "path_analysis": _path_analysis,
+    "frontier": _frontier,
 }
 # Analysis tasks read existing run dirs; they never create one.
-ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis"}
+ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis", "frontier"}
 
 
 def main(argv: list[str] | None = None) -> None:
