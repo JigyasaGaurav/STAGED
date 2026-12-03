@@ -48,3 +48,23 @@ tables:
       - {header: "flops / LU", field: flops_ratio_vs_direct, fmt: ".3g", math: true}
       - {header: "wall / LU", field: wall_ratio_vs_direct, fmt: ".3g", math: true}
       - {header: "exact pick rate", field: best_rate, fmt: ".2f", math: true}
+  - name: realsensors
+    kind: records
+    caption: >-
+      Real sensor layout: k-NN graph on 2923 NOAA GHCN-Daily station sites in Minnesota, $\tau = 0.1$,
+      five greedy steps on each method's own path, 10 seeds per row. Exact = path equals exact greedy;
+      wrong = some step loses more than $10^{-8}$ relative to the best site in that state;
+      work = median path cost in matrix-vector products. At $\tau = 1$ every method is exact.
+    source: results/real-sensors/20261203/mn2923_local_obs_tau0.1_5steps/path_analysis.json
+    key: rows
+    where: {method: [adaptive_res_jacobi, uniform_1e-2, uniform_1e-4, fixed_10, fixed_20]}
+    sort: [gp.n_observed, path_work_median]
+    columns:
+      - {header: "observed", field: gp.n_observed, fmt: "d", math: true}
+      - {header: "method", field: method, labels: {adaptive_res_jacobi: "certified",
+         uniform_1e-2: "residual $10^{-2}$", uniform_1e-4: "residual $10^{-4}$",
+         fixed_10: "fixed 10 it.", fixed_20: "fixed 20 it."}}
+      - {header: "exact paths", field: exact_path_rate, fmt: ".1f", math: true}
+      - {header: "wrong paths", field: wrong_pick_rate, fmt: ".1f", math: true}
+      - {header: "max loss", field: own_regret_max, fmt: ".1e", math: true}
+      - {header: "work", field: path_work_median, fmt: ".0f", math: true}
