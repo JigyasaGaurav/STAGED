@@ -1,0 +1,6 @@
+base: _chunk.yaml
+output: {exp_name: mn2923_obs30_tau_chunk12}
+problem:
+  graph: {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, state: MN,
+          min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local}
+  gp: {n_observed: 30}

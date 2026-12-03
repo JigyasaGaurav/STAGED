@@ -1,0 +1,18 @@
+# Chunk ablation (added after the main sweep): with chunk 4, every candidate runs >= 4 PCG
+# iterations, so at tau 1 all SSOR variants hit that floor (work identical across orderings).
+# Smaller chunks let the stronger preconditioner stop earlier, at the price of one extra
+# true-residual check matvec per chunk.
+base: _base.yaml
+methods:
+  - {name: cert_jacobi_c1, type: adaptive, chunk: 1, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: cert_jacobi_c2, type: adaptive, chunk: 2, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     bound: residual, precond: {kind: jacobi}}
+  - {name: cert_sgs_natural_c1, type: adaptive, chunk: 1, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: ssor, omega: 1.0, ordering: natural}}
+  - {name: cert_sgs_natural_c2, type: adaptive, chunk: 2, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: ssor, omega: 1.0, ordering: natural}}
+  - {name: cert_ssor1.5_natural_c1, type: adaptive, chunk: 1, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: ssor, omega: 1.5, ordering: natural}}
+  - {name: cert_ssor1.5_natural_c2, type: adaptive, chunk: 2, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: ssor, omega: 1.5, ordering: natural}}

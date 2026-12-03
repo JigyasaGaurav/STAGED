@@ -1,0 +1,4 @@
+base: _chunk.yaml
+output: {exp_name: grid64_tau_chunk12}
+problem:
+  graph: {kind: grid, side: 64}

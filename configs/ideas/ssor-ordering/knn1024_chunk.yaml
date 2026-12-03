@@ -1,0 +1,5 @@
+base: _chunk.yaml
+output: {exp_name: knn1024_jitter1e-2_tau_chunk12}
+problem:
+  graph: {kind: mirror_knn, n: 1024, k: 8, lengthscale_factor: 1.0, weight_jitter: 1.0e-2}
+  gp: {n_observed: 0}
