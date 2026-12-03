@@ -1,0 +1,9 @@
+# Dry run: one seed, one greedy step, the slow tau, both observation levels. Checks the
+# output layout (cfg.json, metrics, paths) before the main sweep.
+base: _base.yaml
+output: {exp_name: dryrun_mn_1step}
+seeds: [3407]
+greedy_steps: 1
+sweep:
+  gp.n_observed: [30, 300]
+  gp.tau: [0.1]

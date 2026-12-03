@@ -1,0 +1,33 @@
+# 011 real-sensors: certified selection on a real sensor layout (no synthetic symmetry).
+# Graph: k-NN on NOAA GHCN-Daily station sites in Minnesota (2923 sites after merging
+# co-located stations). Fetch once (public domain, NOAA/NCEI):
+#   curl -o data/raw/ghcn/ghcnd-stations.txt https://www.ncei.noaa.gov/pub/data/ghcn/daily/ghcnd-stations.txt
+# The graph is fixed; the seed draws which sites are already observed. Five greedy steps,
+# each method also follows its own path. Hypotheses fixed before the run:
+# resources/docs/agents/011_20261203_real-sensors.md.
+# (problem.graph inherits grid keys side/weight_* from the base; stations_knn ignores them.)
+base: ../certified-pcg/_base.yaml
+output: {idea: real-sensors, exp_name: CHANGE_ME}
+seeds: [3407, 3408, 3409, 3410, 3411, 3412, 3413, 3414, 3415, 3416]
+greedy_steps: 5
+greedy_mode: own_path
+record_spectrum: true
+problem:
+  graph: {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, state: MN,
+          min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 30}
+  pool: {kind: all}
+  targets: {kind: all}
+sweep:
+  gp.n_observed: [30, 300]
+  gp.tau: [1.0, 0.1]
+methods:
+  - {name: adaptive_res_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: jacobi}}
+  - {name: adaptive_eps1e-3_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-3, bound: residual, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: uniform_1e-4, type: uniform_pcg, tol: 1.0e-4, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: fixed_10, type: fixed_budget, iters: 10, precond: {kind: jacobi}}
+  - {name: fixed_20, type: fixed_budget, iters: 20, precond: {kind: jacobi}}
+  - {name: fixed_40, type: fixed_budget, iters: 40, precond: {kind: jacobi}}
