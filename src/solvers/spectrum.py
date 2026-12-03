@@ -11,7 +11,9 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
-DENSE_MAX_N = 2048  # below this a dense eigvalsh is exact and fast enough
+# Below this a dense eigvalsh is exact and fast enough (n=2923: ~3 s). Raised from 2048 for the
+# real-station graph (011), where ARPACK's largest-eigenvalue run hit its iteration cap.
+DENSE_MAX_N = 4096
 
 
 def _extremes(B: sp.csr_matrix) -> tuple[float, float]:
