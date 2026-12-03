@@ -33,6 +33,29 @@ tables:
       - {label: "work, rec certified / rec uniform", compare: compare_rec_rr_vs_rec_uniform_1e-2_batch}
       - {label: "wall, rec+race / cold", compare: compare_rec_race_w16_vs_adaptive_rr_wall_seconds_batch}
       - {label: "wall, rec+race / Woodbury LU", compare: compare_rec_race_w16_vs_woodbury_lu_wall_seconds_batch}
+  - name: recycling3d
+    caption: >-
+      Recycling on 3D grids (7-point stencil), 10-step greedy batches, 256 candidates, 5 seeds per column;
+      paired geometric-mean ratio of batch totals (bootstrap 95\% intervals, omitted for width: within
+      2\% of the ratio for work and flops, up to 30\% for wall time). Woodbury = factor $A$ once
+      under nested dissection, then rank-1 updates of the exact candidate columns; flops counted as a
+      Cholesky factorization plus one solve per candidate, plus the rank-1 updates on both sides.
+      Ratios below 1 favour recycled certified selection; every pick is exact. At $n = 262{,}144$ only
+      the recycled and Woodbury methods were run.
+    row_header: Ratio
+    ci: false
+    columns:
+      - {header: "$32^3$, $\\tau{=}1$", run_dir: results/recycled-3d/20261203/side32_tau1.0}
+      - {header: "$32^3$, $\\tau{=}0.1$", run_dir: results/recycled-3d/20261203/side32_tau0.1}
+      - {header: "$40^3$, $\\tau{=}1$", run_dir: results/recycled-3d/20261203/side40_tau1.0}
+      - {header: "$40^3$, $\\tau{=}0.1$", run_dir: results/recycled-3d/20261203/side40_tau0.1}
+      - {header: "$64^3$, $\\tau{=}1$", run_dir: results/recycled-3d/20261203/side64_tau1.0}
+      - {header: "$64^3$, $\\tau{=}0.1$", run_dir: results/recycled-3d/20261203/side64_tau0.1}
+    rows:
+      - {label: "work, rec / cold", compare: compare_rec_rr_vs_adaptive_rr_batch}
+      - {label: "wall, rec / cold", compare: compare_rec_rr_vs_adaptive_rr_wall_seconds_batch}
+      - {label: "flops, rec / Woodbury", compare: compare_rec_rr_vs_woodbury_nd_flops_batch}
+      - {label: "wall, rec / Woodbury", compare: compare_rec_rr_vs_woodbury_nd_wall_seconds_batch}
   - name: cost3d
     kind: records
     caption: >-
