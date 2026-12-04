@@ -1,0 +1,4 @@
+# uv run python main.py --config configs/ideas/weight-sensitivity/summary.yaml run_dir=<results/...>
+task: sensitivity_summary
+run_dir: ???
+gap_split: 1.0e-3  # clean relative top-two gap below this counts as a near tie

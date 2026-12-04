@@ -1,0 +1,13 @@
+# 018 weight-sensitivity (subtree H, parent 011): how often does the exact greedy pick change when
+# the station graph's edge weights are perturbed by a few percent? The certificate makes each pick
+# exact for the model as given; this measures how much that exactness is worth when the model
+# itself is uncertain. Hypotheses fixed before the run: resources/docs/agents/018_*.md.
+base: ../real-sensors/_base.yaml
+task: sensitivity
+output: {idea: weight-sensitivity, exp_name: CHANGE_ME}
+seeds: [3407, 3408, 3409, 3410, 3411, 3412, 3413, 3414, 3415, 3416]
+greedy_steps: 5
+methods: []  # unused: this task only runs the exact direct solver
+noise:
+  jitter: [0.01, 0.03, 0.1]  # each undirected edge weight * U(1 - j, 1 + j); sd = j / sqrt(3)
+  draws: 10

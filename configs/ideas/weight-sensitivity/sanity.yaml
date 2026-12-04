@@ -1,0 +1,10 @@
+# Sanity: small kNN graph (n = 300), 3 steps; zero jitter must reproduce the clean path exactly.
+base: _base.yaml
+output: {exp_name: sanity_knn300}
+seeds: [3407]
+greedy_steps: 3
+problem:
+  graph: {kind: knn, n: 300, k: 8, lengthscale_factor: 1.0}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+sweep: null
+noise: {jitter: [0.0, 0.1], draws: 3}
