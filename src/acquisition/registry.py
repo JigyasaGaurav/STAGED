@@ -12,6 +12,7 @@ from typing import Any
 from src.acquisition.patch import select_patch_adaptive, select_patch_oracle
 from src.acquisition.recycling import STATEFUL
 from src.acquisition.selectors import SELECTORS, Selection
+from src.acquisition.two_level import select_two_level_patch
 from src.gp.model import GraphGPProblem
 
 Selector = Callable[[GraphGPProblem, dict[str, Any]], Selection]
@@ -19,6 +20,7 @@ Selector = Callable[[GraphGPProblem, dict[str, Any]], Selection]
 # Selectors that build on selectors.py live in their own modules (no import cycle).
 EXTRA_SELECTORS: dict[str, Selector] = {
     "patch_adaptive": select_patch_adaptive,
+    "two_level_patch": select_two_level_patch,
     "patch_oracle": select_patch_oracle,  # diagnostic only (uses the exact solution)
 }
 

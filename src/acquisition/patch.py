@@ -41,9 +41,11 @@ def graph_balls(A: sp.csr_matrix, cand: np.ndarray, radius: int) -> sp.csc_matri
 
 
 def patch_warm_start(
-    A: sp.csr_matrix, cand: np.ndarray, radius: int
+    A: sp.csr_matrix, cand: np.ndarray, radius: int, rhs: np.ndarray | None = None
 ) -> tuple[np.ndarray, dict[str, float]]:
-    """Patch iterates X0 (n, m), each the exact solve on its ball, zero outside."""
+    """Patch iterates X0 (n, m): column j solves A_BB y = rhs_j|_B on the ball B of cand[j],
+    zero outside. Default rhs = e_{cand[j]} (one-level patch); a residual rhs gives the local
+    correction step of the two-level method (two_level.py)."""
     n, m = A.shape[0], cand.size
     balls = graph_balls(A, cand, radius)
     X0 = np.zeros((n, m))
@@ -53,10 +55,10 @@ def patch_warm_start(
         B = balls.indices[balls.indptr[j] : balls.indptr[j + 1]]  # sorted node ids
         sizes[j] = B.size
         A_BB = A[B][:, B].tocsc()  # (|B|, |B|) SPD principal submatrix
-        rhs = (B == cand[j]).astype(float)  # e_i restricted to B
+        b = (B == cand[j]).astype(float) if rhs is None else rhs[B, j]  # (|B|,)
         lu = splu(A_BB, permc_spec="MMD_AT_PLUS_A", options={"SymmetricMode": True})
         fill += lu.L.nnz + lu.U.nnz
-        X0[B, j] = lu.solve(rhs)
+        X0[B, j] = lu.solve(b)
     stats = {"ball_size_mean": float(sizes.mean()), "ball_size_max": float(sizes.max()),
              "patch_fill": float(fill)}  # fmt: skip
     return X0, stats
@@ -102,9 +104,14 @@ def select_patch_oracle(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     """
     t0 = time.perf_counter()
     cand = prob.candidates
-    X0, stats = patch_warm_start(prob.A, cand, int(cfg["patch_radius"]))
     E = _unit_rhs(prob.n, cand)  # (n, m)
-    R0 = E - prob.A @ X0  # (n, m) true residual
+    if "coarse" in cfg:  # two-level iterate (028); lazy import: two_level imports this module
+        from src.acquisition.two_level import two_level_warm_start
+
+        X0, R0, stats = two_level_warm_start(prob.A, cand, cfg)
+    else:
+        X0, stats = patch_warm_start(prob.A, cand, int(cfg["patch_radius"]))
+        R0 = E - prob.A @ X0  # (n, m) true residual
     fac = factorize(prob.A, cfg["ordering"], prob.coords, int(cfg.get("nd_leaf", 2)))
     S = fac.solve_columns(prob.n, cand, int(cfg.get("batch", 256)))  # (n, m) exact columns
     g = exact_scores(S, cand, prob.targets, prob.sigma2)  # (m,)
