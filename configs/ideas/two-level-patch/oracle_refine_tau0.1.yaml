@@ -1,0 +1,12 @@
+# 028 DIAGNOSTIC: exact error norm d* and certified/oracle retirement of one- vs two-level iterates
+# (uses the exact columns; wall meaningless). One-level baseline matches 026 (oracle_r6).
+base: ../patch-solves/refine_tau0.1.yaml
+output: {idea: two-level-patch, exp_name: oracle_refine_tau0.1_side32_p256}
+methods:
+  - {name: oracle_r6, type: patch_oracle, patch_radius: 6, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: oracle_lc_r6_L1, type: patch_oracle, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: oracle_clc_r6_L1, type: patch_oracle, patch_radius: 6, order: clc, coarse: {kind: sa, levels: 1},
+     ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: oracle_lc_r6_L2, type: patch_oracle, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 2},
+     ordering: ND_GRID, batch: 256, nd_leaf: 2}

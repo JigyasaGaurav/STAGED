@@ -1,0 +1,19 @@
+# 028 two-level-patch (queue 58, subtree S): one-level patch solves (024) plus a Galerkin coarse
+# correction P (P^T A P)^{-1} P^T r (pyamg smoothed-aggregation P), composed multiplicatively
+# ("lc" = local then coarse, "clc" = coarse, local, coarse). Certified through the true residual.
+# Hypotheses fixed before the run: resources/docs/agents/028_20261204_two-level-patch.md.
+base: ../patch-solves/_base.yaml
+output: {idea: two-level-patch, exp_name: CHANGE_ME}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6, type: patch_adaptive, patch_radius: 6, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_lc_r6_L1, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_clc_r6_L1, type: two_level_patch, patch_radius: 6, order: clc, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_lc_r6_L2, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 2},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_cl_r6_L1, type: two_level_patch, patch_radius: 6, order: cl, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
