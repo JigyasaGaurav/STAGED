@@ -1,0 +1,14 @@
+# 019 pool-crossover: does the recycled-certified-PCG vs Woodbury wall crossover (017) depend on the
+# number of candidates p? Same 3D grids, prior and methods as 013/017, pool size swept. Pools are
+# independent random draws per p (not nested), so the top-two gap varies with p (recorded per step).
+# Hypotheses fixed before the run: resources/docs/agents/019_20261203_pool-crossover.md.
+base: ../recycled-3d/_base.yaml
+output: {idea: pool-crossover, exp_name: CHANGE_ME}
+direct: {steps: [0, 9], fallback: woodbury_nd}  # fresh referee on first/last step only (017b)
+methods:
+  - {name: rec_rr, type: recycled_adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+sweep:
+  pool.size: [16, 64, 256, 1024]

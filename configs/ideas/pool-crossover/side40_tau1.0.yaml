@@ -1,0 +1,5 @@
+base: _base.yaml
+output: {exp_name: side40_tau1.0_pool16-1024}
+problem:
+  graph: {side: 40}
+  gp: {tau: 1.0}
