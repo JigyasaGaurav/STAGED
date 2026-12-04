@@ -16,7 +16,15 @@ from typing import Any
 
 import numpy as np
 
-from src.acquisition.bounds import exact_scores, point_scores, score_intervals
+from src.acquisition.bounds import (
+    abs_row_stats,
+    exact_scores,
+    gershgorin_floor,
+    point_scores,
+    residual_error_bound,
+    score_intervals,
+    score_intervals_fp,
+)
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import BlockPCG, WorkCounter, col_index, make_pcg
@@ -206,6 +214,7 @@ class Elimination:
     hi: np.ndarray  # (m,)
     trace: list[dict[str, Any]]
     state_bytes: int
+    fp_info: dict[str, float] = field(default_factory=dict)  # fp-safe diagnostics (empty if off)
 
 
 def eliminate(
@@ -261,6 +270,16 @@ def eliminate(
     # round-robin warmup is for; racing starts right after it.
     race_from = 0 if warm_eval else warmup
     b, gap = 0, np.inf  # overwritten after the first evaluation
+    fp_safe = bool(cfg.get("fp_safe", False))
+    fp_eta = cfg.get("fp_eta", "cheap")
+    fp_info: dict[str, float] = {}
+    if fp_safe:
+        if cfg.get("diag_bound", "quadratic") != "quadratic":
+            raise ValueError("fp_safe supports diag_bound=quadratic only")
+        fp_stats = abs_row_stats(prob.A)
+        fp_lam = gershgorin_floor(prob.A)  # replaces the exact-model floor tau
+        fp_info = {"fp_lam": fp_lam, "fp_lam_model": float(prob.lam_floor)}
+        fp_info["fp_max_eta_over_r"] = 0.0
     while True:
         if warm_eval:
             act = np.arange(m)
@@ -283,11 +302,22 @@ def eliminate(
             _, Rres = solver.true_residual(act, Eact, Xact)
             R_true[:, col_index(act)] = Rres
             solver.after_check(act, Rres)  # mixed precision may restart columns here
-        # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
-        l_new, h_new = score_intervals(
-            Xact, Eact - Rres, Rres, cand[act], prob.targets, A_diag,
-            prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
-        )  # fmt: skip
+        if fp_safe:
+            eta = residual_error_bound(prob.A, Xact, Eact, fp_eta, fp_stats)  # (n, |act|)
+            if fp_eta == "exact":  # |A||X| is one extra sparse product per column
+                work.matvecs += act.size
+                work.check_matvecs += act.size
+            l_new, h_new = score_intervals_fp(
+                Xact, Rres, eta, cand[act], prob.targets, A_diag, prob.sigma2, fp_lam
+            )  # fmt: skip
+            ratio = np.linalg.norm(eta, axis=0) / np.maximum(np.linalg.norm(Rres, axis=0), 1e-300)
+            fp_info["fp_max_eta_over_r"] = max(fp_info["fp_max_eta_over_r"], float(ratio.max()))
+        else:
+            # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
+            l_new, h_new = score_intervals(
+                Xact, Eact - Rres, Rres, cand[act], prob.targets, A_diag,
+                prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
+            )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
         hi[act] = np.minimum(hi[act], h_new)
 
@@ -313,7 +343,7 @@ def eliminate(
             break
     return Elimination(
         int(b), status, float(gap), active, solver.full_iterate(), R_true, solver.iters, rounds,
-        lo, hi, trace, solver.state_bytes + (R_true.nbytes if X0 is not None else 0),
+        lo, hi, trace, solver.state_bytes + (R_true.nbytes if X0 is not None else 0), fp_info,
     )  # fmt: skip
 
 
@@ -342,6 +372,7 @@ def adaptive_selection(
             "trace": el.trace,
             # Final certified intervals, only on request (tests, diagnostics): (m,) each.
             **({"lo": el.lo.copy(), "hi": el.hi.copy()} if cfg.get("keep_intervals") else {}),
+            **el.fp_info,
             **(extra or {}),
         },
     )
