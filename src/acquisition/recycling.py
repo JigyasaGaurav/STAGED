@@ -191,6 +191,7 @@ class WoodburyDirect:
         self.prev: GraphGPProblem | None = None
         self.S: np.ndarray | None = None
         self.factor_nnz = 0
+        self.last_scores: np.ndarray | None = None
 
     def __call__(self, prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         t0 = time.perf_counter()
@@ -221,6 +222,7 @@ class WoodburyDirect:
             count_seconds = fac.count_seconds
         self.prev = prob
         g = exact_scores(self.S, prob.candidates, prob.targets, prob.sigma2)
+        self.last_scores = g  # exact scores over prob.candidates; lets acquire use it as referee
         return Selection(
             method=cfg["name"],
             chosen=int(prob.candidates[np.argmax(g)]),
