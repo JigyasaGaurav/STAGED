@@ -14,9 +14,20 @@ from scipy.spatial import cKDTree
 
 
 def grid_graph(
-    side: int, rng: np.random.Generator, weight_low: float, weight_high: float, dim: int = 2
+    side: int,
+    rng: np.random.Generator,
+    weight_low: float,
+    weight_high: float,
+    dim: int = 2,
+    h_power: float = 0.0,
 ) -> tuple[sp.csr_matrix, np.ndarray]:
     """Nearest-neighbour grid on side^dim nodes with i.i.d. uniform edge weights.
+
+    h_power > 0 multiplies every weight by h^-h_power, h = 1/(side-1) the mesh width
+    (h_power = 2: the h^-2 scaling of a finite-difference Laplacian on the unit cube, so the
+    prior's correlation length stays fixed in physical units as the grid is refined and
+    kappa(L + tau I) grows like h^-2). Weights are drawn before scaling, so for a given seed
+    the graph differs from h_power = 0 only by that constant factor.
 
     dim=2 is the 5-point stencil, dim=3 the 7-point stencil (nested-dissection fill grows
     like n^{4/3} there instead of n log n). For dim=2 the edge order is right-then-down as
@@ -34,6 +45,8 @@ def grid_graph(
         cols.append(idx[tuple(hi)].ravel())
     r_all, c_all = np.concatenate(rows), np.concatenate(cols)
     w = rng.uniform(weight_low, weight_high, size=r_all.size)
+    if h_power:
+        w = w * float(max(side - 1, 1)) ** h_power
     W = sp.coo_matrix((w, (r_all, c_all)), shape=(n, n))
     W = (W + W.T).tocsr()
     coords = np.stack(np.unravel_index(np.arange(n), (side,) * dim)[::-1], axis=1)  # (n, dim)
@@ -65,7 +78,12 @@ def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_m
     kind = cfg["kind"]
     if kind == "grid":
         return grid_graph(
-            int(cfg["side"]), rng, cfg["weight_low"], cfg["weight_high"], int(cfg.get("dim", 2))
+            int(cfg["side"]),
+            rng,
+            cfg["weight_low"],
+            cfg["weight_high"],
+            int(cfg.get("dim", 2)),
+            float(cfg.get("h_power", 0.0)),
         )
     if kind == "knn":
         return knn_graph(int(cfg["n"]), rng, int(cfg["k"]), cfg["lengthscale_factor"])
