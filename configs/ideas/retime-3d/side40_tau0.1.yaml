@@ -1,0 +1,4 @@
+# 017 retime-3d: rerun 013's point (3D side 40, tau 0.1, 5 seeds, 10 greedy steps) unchanged except
+# for the block-PCG indexing fix (44f2369), to re-measure PCG wall against Woodbury direct.
+base: ../recycled-3d/side40_tau0.1.yaml
+output: {idea: retime-3d}
