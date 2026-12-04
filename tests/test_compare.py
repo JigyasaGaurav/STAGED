@@ -31,3 +31,17 @@ def test_sum_over_steps_totals_a_batch():
     (agg,) = sum_over_steps(recs, "work_equiv")
     assert agg["work_equiv"] == 20 and agg["n_steps"] == 3 and agg["step"] == -1
     assert agg["status"] == "certified" and not agg["is_best"]
+
+
+def test_steps_filter_keeps_only_listed_steps(tmp_path):
+    import json
+
+    from src.analysis.compare import run
+
+    work = [{"a": 10, "b": 40}, {"a": 5, "b": 1}]  # step 0 ratio 0.25, step 1 ratio 5
+    recs = [{**_rec(m, 0, 1, w, 0.1), "step": s} for s, d in enumerate(work) for m, w in d.items()]
+    (tmp_path / "cfg.json").write_text(json.dumps({"sweep": None}))
+    (tmp_path / "metrics.jsonl").write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+    run({"run_dirs": [str(tmp_path)], "method_a": "a", "method_b": "b", "steps": [0]}, None)
+    out = json.loads((tmp_path / "compare_a_vs_b_step0.json").read_text())
+    assert out["overall"]["n"] == 1 and np.isclose(out["overall"]["geo_mean_ratio"], 0.25)

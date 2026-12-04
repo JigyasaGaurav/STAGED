@@ -9,3 +9,4 @@ vec_flops: 11.0  # flops model: vector work per PCG column iteration, in units o
 n_boot: 2000
 seed: 3407
 sum_steps: false  # true: sum the metric over greedy steps per (point, seed) before pairing
+steps: null  # list of greedy steps to keep (e.g. [0] = cold first step); null = all
