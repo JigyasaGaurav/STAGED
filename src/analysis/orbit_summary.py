@@ -1,8 +1,9 @@
 """Task `orbit_summary`: rates and paired work ratios for an orbit_ties run dir.
 
 Per (family, method): instances, share certified, share cap/unresolved, share correct
-(is_best), false unique claims (status certified by a non-orbit method while the maximizer
-set has >= 2 members: the method asserted a strict winner that does not exist), share of
+(is_best), false unique claims (status certified by a non-orbit method on an instance that
+is symmetric by construction with >= 2 maximizers: a strict winner that does not exist),
+near-tie claims (the same on perturbed instances; not provably false), share of
 instances where the mirror map was verified, and mean work. Paired geometric-mean work
 ratio of `ratio_a` / `ratio_b` per family. Writes orbit_summary.{json,md} into the run dir.
 """
@@ -17,6 +18,11 @@ import numpy as np
 
 from src.analysis.summarize import load_records
 from src.utils.io import write_json
+
+
+def _claims(r: dict[str, Any]) -> bool:
+    """A non-orbit method asserted a strict unique winner."""
+    return r["status"] == "certified" and "n_orbits" not in r
 
 
 def summarize_orbits(records: list[dict[str, Any]], a: str, b: str) -> dict[str, Any]:
@@ -38,9 +44,10 @@ def summarize_orbits(records: list[dict[str, Any]], a: str, b: str) -> dict[str,
                 else None,
                 "unresolved": float(np.mean([r["status"].startswith("cap") for r in rs])),
                 "correct": float(np.mean([r["is_best"] for r in rs])),
-                "false_unique": int(
-                    sum(r["status"] == "certified" and "n_orbits" not in r for r in tie)
-                ),
+                # exact ties only where the instance is symmetric by construction; on
+                # perturbed near-ties (< 1e-12 rel on a float64 solve) a strict winner may exist
+                "false_unique": int(sum(_claims(r) for r in tie if r["perturb"] == "none")),
+                "near_tie_claims": int(sum(_claims(r) for r in tie if r["perturb"] != "none")),
                 "verified": float(np.mean([r.get("n_verified", 0) > 0 for r in rs]))
                 if "n_orbits" in rs[0]
                 else None,
@@ -66,15 +73,16 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     write_json(rd / "orbit_summary.json", res)
     lines = [
         "| family | method | n | tied | certified | cert. on ties | unresolved | correct "
-        "| false unique | verified | work |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| false unique | near-tie claims | verified | work |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     fmt = lambda x: "-" if x is None else f"{x:.3f}"  # noqa: E731
     for r in res["rows"]:
         lines.append(
             f"| {r['family']} | {r['method']} | {r['n']} | {r['n_tied']} | {fmt(r['certified'])} | "
             f"{fmt(r['certified_on_ties'])} | {fmt(r['unresolved'])} | {fmt(r['correct'])} | "
-            f"{r['false_unique']} | {fmt(r['verified'])} | {r['work_mean']:.0f} |"
+            f"{r['false_unique']} | {r['near_tie_claims']} | {fmt(r['verified'])} | "
+            f"{r['work_mean']:.0f} |"
         )
     p = res["paired_work_ratio"]
     lines += [
