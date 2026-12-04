@@ -9,11 +9,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from src.acquisition.patch import select_patch_adaptive
 from src.acquisition.recycling import STATEFUL
 from src.acquisition.selectors import SELECTORS, Selection
 from src.gp.model import GraphGPProblem
 
 Selector = Callable[[GraphGPProblem, dict[str, Any]], Selection]
+
+# Selectors that build on selectors.py live in their own modules (no import cycle).
+EXTRA_SELECTORS: dict[str, Selector] = {"patch_adaptive": select_patch_adaptive}
 
 
 def make_selector(mcfg: dict[str, Any]) -> Selector:
@@ -22,4 +26,7 @@ def make_selector(mcfg: dict[str, Any]) -> Selector:
         return STATEFUL[kind]()
     if kind in SELECTORS:
         return SELECTORS[kind]
-    raise ValueError(f"unknown method type {kind!r}; known: {sorted(SELECTORS) + sorted(STATEFUL)}")
+    if kind in EXTRA_SELECTORS:
+        return EXTRA_SELECTORS[kind]
+    known = sorted(SELECTORS) + sorted(EXTRA_SELECTORS) + sorted(STATEFUL)
+    raise ValueError(f"unknown method type {kind!r}; known: {known}")

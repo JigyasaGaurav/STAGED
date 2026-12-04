@@ -23,6 +23,12 @@ NUMERIC = [
     "regret",
     "rel_regret",
     "true_rel_gap",
+    # patch_adaptive diagnostics (024); absent for other methods, skipped then.
+    "patch_seconds",
+    "warm_retired_frac",
+    "warm_rnorm_median",
+    "ball_size_mean",
+    "iters_mean",
 ]
 
 
