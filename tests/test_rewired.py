@@ -61,3 +61,21 @@ def test_rewiring_grows_balls_and_gershgorin():
 def test_small_side_rejected():
     with pytest.raises(ValueError):
         periodic_grid_edges(2, 3)
+
+
+def test_geometry_summary_pairs_ratios_per_seed():
+    from src.analysis.geometry_summary import collect
+
+    recs = []
+    for seed, (wa, wb) in {1: (1.0, 2.0), 2: (4.0, 2.0)}.items():
+        recs += [
+            {"graph.rewire_frac": 0.0, "seed": seed, "method": "a", "wall_seconds": wa,
+             "is_best": True},
+            {"graph.rewire_frac": 0.0, "seed": seed, "method": "b", "wall_seconds": wb,
+             "is_best": True},
+            {"graph.rewire_frac": 0.0, "seed": seed, "method": "geometry", "lam_min": 1.0},
+        ]  # fmt: skip
+    s = collect(recs, "graph.rewire_frac", "a")[0.0]
+    # paired: mean(2/1, 2/4) = 1.25, not mean(b)/mean(a) = 0.8
+    assert s["b.wall_ratio"][0] == pytest.approx(1.25)
+    assert s["n_seeds"] == 2

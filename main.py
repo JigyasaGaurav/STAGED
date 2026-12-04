@@ -45,18 +45,26 @@ def _sweep_slopes(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _geometry_summary(cfg, run_dir):
+    from src.analysis.geometry_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
     "sweep_slopes": _sweep_slopes,
+    "geometry_summary": _geometry_summary,
 }
 ANALYSIS_TASKS = {
     "summarize",
     "compare",
     "crossover",
     "sweep_slopes",
+    "geometry_summary",
 }  # read existing run dirs; never create one
 
 
