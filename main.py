@@ -33,8 +33,14 @@ def _compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare}
-ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
+def _crossover(cfg, run_dir):
+    from src.analysis.crossover import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare, "crossover": _crossover}
+ANALYSIS_TASKS = {"summarize", "compare", "crossover"}  # read existing run dirs; never create one
 
 
 def main(argv: list[str] | None = None) -> None:

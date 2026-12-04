@@ -1,0 +1,11 @@
+# Linear per-candidate cost model of batch wall (src/analysis/crossover.py): fits
+# T_a = a + c_it p and T_b = F + c_dir p per (n, tau), break-even p*, leave-largest-out and
+# held-out-size checks. Outputs crossover.{json,md,pdf} into out_dir (default: first run dir).
+# uv run python main.py --config configs/analysis/crossover.yaml 'run_dirs=[results/...]'
+task: crossover
+run_dirs: ???
+method_a: rec_rr
+method_b: woodbury_nd
+holdout_n: []  # grid sizes n excluded from the power-law scaling fit and predicted instead
+loo_min_points: 3  # leave-largest-pool-out check only for (n, tau) with at least this many pool sizes
+out_dir: null
