@@ -117,7 +117,10 @@ def reference(prob: GraphGPProblem) -> np.ndarray:
 
 
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
-    metrics = run_dir / "metrics.jsonl"
+    shard = cfg["output"].get("shard")  # sharded launches (scripts/launch_pool.sh): one file each
+    metrics = run_dir / (f"metrics_{shard}.jsonl" if shard else "metrics.jsonl")
+    if metrics.exists():
+        raise FileExistsError(f"{metrics} exists; this task does not resume, use a new run dir")
     for seed in cfg["seeds"]:
         rng = seed_everything(int(seed))
         for fam in cfg["families"]:
