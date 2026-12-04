@@ -23,7 +23,9 @@ NUMERIC = [
     "regret",
     "rel_regret",
     "true_rel_gap",
+    "fp_lam",  # fp-safe certificate: Gershgorin floor of the stored matrix
 ]
+MAXED = ["fp_max_eta_over_r"]  # worst case over runs: rounding term / computed residual
 
 
 def load_records(run_dir: Path) -> list[dict[str, Any]]:
@@ -48,6 +50,10 @@ def aggregate(records: list[dict[str, Any]], sweep_keys: list[str]) -> list[dict
             v = np.array([r[k] for r in rs if r.get(k) is not None], dtype=float)
             if v.size:
                 row[f"{k}_mean"], row[f"{k}_std"] = float(v.mean()), float(v.std(ddof=0))
+        for k in MAXED:
+            v = [r[k] for r in rs if r.get(k) is not None]
+            if v:
+                row[f"{k}_max"] = float(max(v))
         row["best_rate"] = float(np.mean([r["is_best"] for r in rs]))
         row["status"] = dict(Counter(r["status"] for r in rs))
         rows.append(row)
