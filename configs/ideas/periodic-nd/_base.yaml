@@ -1,0 +1,21 @@
+# 029 periodic-nd (queue 62, subtree T/D): fill of three orderings on tori with rewire_frac q of
+# degree-preserving edge swaps. ND_GRID is plain geometric nested dissection on lattice coords
+# (single middle planes, which wrap edges cross on a torus); ND_TORUS cuts each still-wrapping
+# axis with two planes first; MMD_AT_PLUS_A is the graph-only reference (also the referee).
+# Hypotheses fixed before the run: resources/docs/agents/029_20261204_periodic-nd.md.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 1
+save_traces: false
+output: {root: results, idea: periodic-nd, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: rewired_grid, dim: 3, side: 20, weight_low: 0.5, weight_high: 1.5, rewire_frac: 0.0}
+  gp: {tau: 0.1, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+sweep:
+  graph.rewire_frac: [0.0]
+direct: {name: direct_mmd, ordering: MMD_AT_PLUS_A, batch: 256}
+methods:
+  - {name: direct_ndgrid, type: direct, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: direct_ndtorus, type: direct, ordering: ND_TORUS, batch: 256, nd_leaf: 2}
