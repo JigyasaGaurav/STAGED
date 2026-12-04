@@ -1,0 +1,4 @@
+# Timing probe: one seed of the slowest expected graph point (rules: time one seed first).
+base: refine_tau0.1.yaml
+seeds: [3407]
+output: {exp_name: probe_refine_tau0.1_side32_p256}

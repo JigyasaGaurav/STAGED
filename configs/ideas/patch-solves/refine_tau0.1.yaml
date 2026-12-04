@@ -1,0 +1,5 @@
+base: _base.yaml
+output: {exp_name: refine_tau0.1_side32_p256}
+problem:
+  graph: {h_power: 2.0}
+  gp: {tau: 0.1}

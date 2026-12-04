@@ -1,0 +1,29 @@
+# 024 patch-solves (queue 45, subtree S): local patch solves A_BB y = e_i|_B (B = hop ball of
+# radius rho), extended by zero and certified through the TRUE global residual, used as a warm
+# start for certified elimination. Compared with the cold certified selector on 3D grids.
+# Hypotheses fixed before the run: resources/docs/agents/024_20261204_patch-solves.md.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 1
+save_traces: false
+output: {root: results, idea: patch-solves, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: grid, dim: 3, side: 32, weight_low: 0.5, weight_high: 1.5, h_power: 0.0}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+direct: {name: direct_nd, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r2, type: patch_adaptive, patch_radius: 2, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r4, type: patch_adaptive, patch_radius: 4, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6, type: patch_adaptive, patch_radius: 6, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r8, type: patch_adaptive, patch_radius: 8, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  # Added after the graph tau 0.1 probe: patch setup at radius 8 took 0.43 s of 4.1 s, so go wider.
+  - {name: patch_r12, type: patch_adaptive, patch_radius: 12, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
