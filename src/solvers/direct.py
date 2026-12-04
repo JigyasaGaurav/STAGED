@@ -84,13 +84,14 @@ def factorize(
     A: sp.csr_matrix, ordering: str, coords: np.ndarray | None = None, nd_leaf: int = 2
 ) -> DirectFactor:
     """Factor A with SuperLU. ordering in {NATURAL, MMD_AT_PLUS_A, COLAMD, MMD_ATA, ND_GRID,
-    ND_TORUS}.
+    ND_TORUS, ND_SPECTRAL}.
 
     For SPD A, symmetric_mode with an A + A^T ordering keeps pivots on the diagonal,
     which is the closest SuperLU gets to a Cholesky-style elimination. ND_GRID (grids only,
     needs coords) permutes A by geometric nested dissection and factors with NATURAL order;
     the ordering time is included in setup_seconds. ND_TORUS is the same with periodic-aware
-    separators (two planes per wrapping axis), for torus graphs.
+    separators (two planes per wrapping axis), for torus graphs. ND_SPECTRAL orders by recursive
+    Fiedler bisection of the graph of A (no coordinates; nd_leaf = leaf size).
     """
     t0 = time.perf_counter()
     perm = None
@@ -101,6 +102,11 @@ def factorize(
             raise ValueError(f"{ordering} needs node coordinates")
         periodic = ordering == "ND_TORUS"
         perm = grid_nested_dissection(grid_shape_from_coords(coords), nd_leaf, periodic)
+    elif ordering == "ND_SPECTRAL":
+        from src.solvers.ordering import spectral_nested_dissection
+
+        perm = spectral_nested_dissection(A, nd_leaf)
+    if perm is not None:
         A = A[perm][:, perm]
     lu = splu(
         A.tocsc(),

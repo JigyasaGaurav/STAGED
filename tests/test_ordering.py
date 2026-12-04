@@ -121,3 +121,31 @@ def test_torus_nd_solves_exactly_and_beats_naive_nd() -> None:
     X = tor.solve_columns(A.shape[0], cols, batch=2)
     assert np.allclose(X, np.linalg.inv(A.toarray())[:, cols], atol=1e-12)
     assert tor.chol_nnz < nd.chol_nnz
+
+
+def test_spectral_nd_separator_splits_graph_and_solves_exactly() -> None:
+    from src.solvers.ordering import fiedler_vector, spectral_nested_dissection
+
+    A, _ = _torus_A(8, 3)
+    p = spectral_nested_dissection(A, leaf=8)
+    assert np.array_equal(np.sort(p), np.arange(A.shape[0]))
+    # Fiedler vector of a path is monotone: the median split is the middle of the path
+    n = 9
+    P = sp.diags([np.ones(n - 1), np.ones(n - 1)], [-1, 1]).tocsr()
+    f = fiedler_vector(P)
+    assert np.all(np.diff(f) > 0) or np.all(np.diff(f) < 0)
+    fac = factorize(A, "ND_SPECTRAL", nd_leaf=8)
+    cols = np.array([1, 100, A.shape[0] - 1])
+    X = fac.solve_columns(A.shape[0], cols, batch=2)
+    assert np.allclose(X, np.linalg.inv(A.toarray())[:, cols], atol=1e-12)
+
+
+def test_spectral_nd_beats_naive_nd_on_torus_and_sparse_path_runs() -> None:
+    from src.solvers.ordering import spectral_nested_dissection
+
+    A, c = _torus_A(10, 3)
+    # dense_max=0 forces the sparse shift-invert path everywhere
+    sp_nd = factorize(A, "ND_SPECTRAL", nd_leaf=8)
+    assert sp_nd.chol_nnz < factorize(A, "ND_GRID", c).chol_nnz
+    p = spectral_nested_dissection(A, leaf=200, dense_max=0)
+    assert np.array_equal(np.sort(p), np.arange(A.shape[0]))
