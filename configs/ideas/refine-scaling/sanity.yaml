@@ -1,0 +1,8 @@
+# Smallest check: refine family side 6 vs 12, tau 1, 2 seeds (pipeline, exactness, iteration growth visible).
+base: _base.yaml
+seeds: [3407, 3408]
+output: {exp_name: sanity_refine_tau1.0}
+problem:
+  graph: {h_power: 2.0}
+sweep:
+  graph.side: [6, 12]
