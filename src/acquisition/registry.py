@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from src.acquisition.geometry import select_geometry_stats
 from src.acquisition.patch import select_patch_adaptive, select_patch_oracle
 from src.acquisition.recycling import STATEFUL
 from src.acquisition.selectors import SELECTORS, Selection
@@ -20,6 +21,7 @@ Selector = Callable[[GraphGPProblem, dict[str, Any]], Selection]
 EXTRA_SELECTORS: dict[str, Selector] = {
     "patch_adaptive": select_patch_adaptive,
     "patch_oracle": select_patch_oracle,  # diagnostic only (uses the exact solution)
+    "geometry_stats": select_geometry_stats,  # diagnostic only (graph/spectrum, no pick)
 }
 
 
