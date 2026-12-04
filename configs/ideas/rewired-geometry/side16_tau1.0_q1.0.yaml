@@ -1,0 +1,8 @@
+# 027 sweep shard: side 16 (n = 4096), tau 1.0, rewire_frac 1.0, 5 seeds.
+base: _base.yaml
+output: {exp_name: side16_tau1.0_q1.0_p256}
+problem:
+  graph: {side: 16}
+  gp: {tau: 1.0}
+sweep:
+  graph.rewire_frac: [1.0]
