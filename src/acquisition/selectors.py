@@ -19,7 +19,7 @@ import numpy as np
 from src.acquisition.bounds import exact_scores, point_scores, score_intervals
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
-from src.solvers.pcg import BlockPCG, WorkCounter
+from src.solvers.pcg import BlockPCG, WorkCounter, make_pcg
 from src.solvers.preconditioners import build_preconditioner
 
 
@@ -248,7 +248,7 @@ def eliminate(
     if (X0 is None) != (R0 is None):
         raise ValueError("a warm start needs both X0 and its exact residual R0")
     E = _unit_rhs(n, cand)
-    solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work, X0, R0)
+    solver = make_pcg(prob.A, E, cfg, work, X0, R0)
     A_diag = prob.A.diagonal()
     R_true = E.copy() if R0 is None else R0.copy()  # (n, m) true residual at last check
     lo, hi = np.zeros(m), np.full(m, np.inf)
@@ -265,6 +265,7 @@ def eliminate(
         if warm_eval:
             act = np.arange(m)
             Rres = R_true
+            Xact = solver.iterate(act)
             warm_eval = False
         else:
             eligible = active & ~solver.done & (solver.iters < cap)
@@ -278,9 +279,11 @@ def eliminate(
             rounds += 1
             _, Rres = solver.true_residual(act, E[:, act])
             R_true[:, act] = Rres
+            Xact = solver.iterate(act)  # (n, |act|) float64, matches Rres
+            solver.after_check(act, Rres)  # mixed precision may restart columns here
         # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
         l_new, h_new = score_intervals(
-            solver.X[:, act], E[:, act] - Rres, Rres, cand[act], prob.targets, A_diag,
+            Xact, E[:, act] - Rres, Rres, cand[act], prob.targets, A_diag,
             prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
         )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
@@ -307,7 +310,7 @@ def eliminate(
             status = "eps_certified"
             break
     return Elimination(
-        int(b), status, float(gap), active, solver.X, R_true, solver.iters, rounds,
+        int(b), status, float(gap), active, solver.full_iterate(), R_true, solver.iters, rounds,
         lo, hi, trace, solver.state_bytes + (R_true.nbytes if X0 is not None else 0),
     )  # fmt: skip
 

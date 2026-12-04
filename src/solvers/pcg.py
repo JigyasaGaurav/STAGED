@@ -8,11 +8,12 @@ in single-vector sparse matrix-vector products: a block product on k columns cou
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import scipy.sparse as sp
 
-from src.solvers.preconditioners import Preconditioner
+from src.solvers.preconditioners import Preconditioner, build_preconditioner
 
 
 @dataclass
@@ -20,12 +21,16 @@ class WorkCounter:
     matvecs: int = 0  # sparse A-products, including true-residual checks
     check_matvecs: int = 0  # subset of matvecs spent on true-residual checks
     precond_applies: int = 0  # single-column preconditioner applications
+    low_matvecs: int = 0  # subset of matvecs done in float32 (mixed precision)
+    restarts: int = 0  # mixed precision: refinement restarts (one per column restart)
 
     def as_dict(self) -> dict[str, int]:
         return {
             "matvecs": self.matvecs,
             "check_matvecs": self.check_matvecs,
             "precond_applies": self.precond_applies,
+            "low_matvecs": self.low_matvecs,
+            "restarts": self.restarts,
         }
 
 
@@ -42,11 +47,17 @@ class BlockPCG:
         work: WorkCounter,
         X0: np.ndarray | None = None,
         R0: np.ndarray | None = None,
+        rho_floor: float | None = None,
     ) -> None:
-        """R0, if given, must equal B - A X0 (the caller already paid for it)."""
+        """R0, if given, must equal B - A X0 (the caller already paid for it).
+
+        The working precision is B's dtype (float64, or float32 inside MixedPCG); A and M
+        must produce that dtype too. rho_floor overrides RHO_FLOOR (float32 underflows it).
+        """
         self.A, self.M, self.work = A, M, work
         n, m = B.shape
-        self.X = np.zeros((n, m)) if X0 is None else X0.copy()  # (n, m)
+        self.low = B.dtype == np.float32
+        self.X = np.zeros((n, m), dtype=B.dtype) if X0 is None else X0.copy()  # (n, m)
         if X0 is None:
             self.R = B.copy()  # (n, m) recursive residual
         elif R0 is not None:
@@ -62,8 +73,34 @@ class BlockPCG:
         # Freeze a column once r^T M^-1 r has dropped by RHO_FLOOR relative to its start.
         # The true residual saturates near machine precision long before that, so further
         # iterations only drive rho and p^T A p toward underflow (0/0 in alpha).
-        self.rho_stop = self.rho * self.RHO_FLOOR
+        self.rho_floor = self.RHO_FLOOR if rho_floor is None else rho_floor
+        self.rho_stop = self.rho * self.rho_floor
         self.done = self.rho <= 0.0
+
+    def reset(self, cols: np.ndarray, R: np.ndarray) -> None:
+        """Restart the given columns from X = 0 with residual (= right-hand side) R.
+
+        Iteration counts are kept (they measure total work per column).
+        """
+        self.X[:, cols] = 0.0
+        self.R[:, cols] = R
+        Z = self.M.apply(R)  # (n, |cols|)
+        self.work.precond_applies += cols.size
+        self.Z[:, cols] = Z
+        self.P[:, cols] = Z
+        rho = np.einsum("ij,ij->j", R, Z)
+        self.rho[cols] = rho
+        self.rho_stop[cols] = rho * self.rho_floor
+        self.done[cols] = rho <= 0.0
+
+    def iterate(self, cols: np.ndarray) -> np.ndarray:
+        return self.X[:, cols]
+
+    def full_iterate(self) -> np.ndarray:
+        return self.X
+
+    def after_check(self, cols: np.ndarray, R_true: np.ndarray) -> None:
+        """Hook called with fresh true residuals; plain PCG does nothing."""
 
     @property
     def state_bytes(self) -> int:
@@ -81,6 +118,8 @@ class BlockPCG:
             P = self.P[:, c]
             AP = self.A @ P  # (n, |c|)
             self.work.matvecs += c.size
+            if self.low:
+                self.work.low_matvecs += c.size
             pAp = np.einsum("ij,ij->j", P, AP)
             alpha = self.rho[c] / pAp
             self.X[:, c] += alpha * P
@@ -104,3 +143,136 @@ class BlockPCG:
         self.work.matvecs += cols.size
         self.work.check_matvecs += cols.size
         return AX, B - AX
+
+
+class _CastPreconditioner:
+    """Run a preconditioner and return float32 (SSOR's triangular solves upcast)."""
+
+    def __init__(self, M: Preconditioner) -> None:
+        self.M, self.name = M, M.name
+
+    def apply(self, R: np.ndarray) -> np.ndarray:
+        return self.M.apply(R).astype(np.float32, copy=False)
+
+
+class MixedPCG:
+    """Mixed-precision PCG: float32 inner CG, float64 iterate and true residuals.
+
+    Column j keeps a float64 base point x_j and runs float32 PCG on the correction
+    A d = r_j / s_j, with r_j the float64 true residual at the last restart and s_j its
+    norm, so the iterate is x_j + s_j d_j (computed in float64). Only the inner
+    Krylov recurrence is float32; true residuals b - A x are float64, so anything
+    certified from (x, b - A x) is exactly as valid as in plain float64 PCG.
+
+    Restart rule (iterative refinement), checked whenever a true residual is computed:
+    restart column j from its current iterate when the float32 recursive residual has
+    drifted from the true one, ||r_true - s_j r_rec|| > drift_tol ||r_true||, or the
+    inner run froze (rho floor). After max_restarts restarts a column freezes.
+    """
+
+    def __init__(
+        self,
+        A: sp.csr_matrix,
+        B: np.ndarray,
+        M32: Preconditioner,
+        work: WorkCounter,
+        X0: np.ndarray | None = None,
+        R0: np.ndarray | None = None,
+        drift_tol: float = 0.1,
+        max_restarts: int = 20,
+        rho_floor: float = 1e-12,
+    ) -> None:
+        self.A, self.work = A, work
+        self.A32 = A.astype(np.float32)
+        n, m = B.shape
+        self.base = np.zeros((n, m)) if X0 is None else X0.copy()  # (n, m) float64
+        if X0 is None:
+            R = B
+        elif R0 is not None:
+            R = R0
+        else:
+            R = B - A @ self.base
+            work.matvecs += m
+        self.scale = np.linalg.norm(R, axis=0)  # (m,)
+        zero = self.scale == 0.0
+        self.scale[zero] = 1.0
+        self.drift_tol, self.max_restarts = drift_tol, max_restarts
+        self.n_restarts = np.zeros(m, dtype=int)
+        self.inner = BlockPCG(
+            self.A32, (R / self.scale).astype(np.float32), M32, work, rho_floor=rho_floor
+        )
+        self.inner.done |= zero
+        self.frozen = zero.copy()  # exact (zero residual) or out of restarts
+
+    @property
+    def done(self) -> np.ndarray:
+        return self.inner.done
+
+    @property
+    def iters(self) -> np.ndarray:
+        return self.inner.iters
+
+    @property
+    def state_bytes(self) -> int:
+        return self.inner.state_bytes + self.base.nbytes
+
+    def iterate(self, cols: np.ndarray) -> np.ndarray:
+        return self.base[:, cols] + self.scale[cols] * self.inner.X[:, cols]  # (n, |cols|)
+
+    def full_iterate(self) -> np.ndarray:
+        return self.iterate(np.arange(self.base.shape[1]))
+
+    def recursive_norms(self, cols: np.ndarray) -> np.ndarray:
+        return self.scale[cols] * np.linalg.norm(self.inner.R[:, cols], axis=0)
+
+    def step(self, cols: np.ndarray, k: int = 1) -> None:
+        self.inner.step(cols, k)
+
+    def true_residual(self, cols: np.ndarray, B: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        AX = self.A @ self.iterate(cols)  # (n, |cols|) float64
+        self.work.matvecs += cols.size
+        self.work.check_matvecs += cols.size
+        return AX, B - AX
+
+    def after_check(self, cols: np.ndarray, R_true: np.ndarray) -> None:
+        tnorm = np.linalg.norm(R_true, axis=0)  # (|cols|,)
+        drift = np.linalg.norm(R_true - self.scale[cols] * self.inner.R[:, cols], axis=0)
+        want = (self.inner.done[cols] | (drift > self.drift_tol * tnorm)) & ~self.frozen[cols]
+        can = want & (tnorm > 0.0) & (self.n_restarts[cols] < self.max_restarts)
+        stop = cols[want & ~can]  # exact (zero residual) or out of restarts
+        self.frozen[stop] = True
+        self.inner.done[stop] = True
+        if not can.any():
+            return
+        c = cols[can]
+        self.base[:, c] = self.iterate(c)
+        self.scale[c] = tnorm[can]
+        self.inner.reset(c, (R_true[:, can] / tnorm[can]).astype(np.float32))
+        self.n_restarts[c] += 1
+        self.work.restarts += c.size
+
+
+def make_pcg(
+    A: sp.csr_matrix,
+    B: np.ndarray,
+    cfg: dict[str, Any],
+    work: WorkCounter,
+    X0: np.ndarray | None = None,
+    R0: np.ndarray | None = None,
+) -> BlockPCG | MixedPCG:
+    """Build the PCG solver a method config asks for.
+
+    cfg keys: precond (preconditioner config), precision (float64 | mixed, default
+    float64), drift_tol and max_restarts (mixed only, see MixedPCG).
+    """
+    precision = cfg.get("precision", "float64")
+    if precision == "float64":
+        return BlockPCG(A, B, build_preconditioner(cfg["precond"], A), work, X0, R0)
+    if precision == "mixed":
+        # Preconditioner built from the float32 matrix so Jacobi stays float32 throughout.
+        M32 = _CastPreconditioner(build_preconditioner(cfg["precond"], A.astype(np.float32)))
+        return MixedPCG(
+            A, B, M32, work, X0, R0,
+            float(cfg.get("drift_tol", 0.1)), int(cfg.get("max_restarts", 20)),
+        )  # fmt: skip
+    raise ValueError(f"unknown precision {precision!r}")
