@@ -122,6 +122,9 @@ class Recycler:
             info["cold_reason"] = f"unsafe SM denominator {den:.3e}"
             return None, None, info
         mode = cfg.get("residual", "recompute")
+        if cfg.get("fp_safe", False) and mode != "recompute":
+            # The rounding bound (R) is for a residual computed as fl(e - fl(A x)).
+            raise ValueError("fp_safe needs residual: recompute")
         X0, R0 = sm_recycle(X, R if mode == "closed_form" else None, jb, b, prob.sigma2)
         if mode == "recompute":
             # The certificate must rest on a true residual, not on a recursion that
