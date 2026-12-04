@@ -67,4 +67,5 @@ def test_summary_flip_rate_and_tight_split():
     ]
     (row,) = summarize(ss + own, [], 1e-3)
     assert row["flip_rate"] == 0.25 and row["flip_rate_tight"] == 0.5 and row["flip_rate_wide"] == 0
+    assert row["regret_mean"] == 2.5e-5 and row["regret_mean_flipped"] == 1e-4
     assert row["flips_to_runner_up"] == 1.0 and row["own_path_identical"] == 0.5

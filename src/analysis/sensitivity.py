@@ -2,7 +2,8 @@
 
 Outputs sensitivity_summary.{json,md} in the run dir:
 - flip_rate: share of (seed, draw, step) states where the perturbed model's exact pick differs;
-- regret of the perturbed pick under the clean model (mean, 95th percentile, max), share of
+- regret of the perturbed pick under the clean model (mean over all states, mean over flipped
+  states, 95th percentile, max), share of
   flipped picks that are the clean runner-up (rank 1);
 - flip rate split by the clean relative top-two gap (below / above `gap_split`);
 - own path: mean number of the clean picks reproduced, share of draws with the identical path.
@@ -45,6 +46,8 @@ def summarize(records: list[dict[str, Any]], keys: list[str], gap_split: float) 
                 "regret_mean": float(loss.mean()),
                 "regret_p95": float(np.percentile(loss, 95)),
                 "regret_max": float(loss.max()),
+                # mean over flipped picks only (regret_mean averages over every state, flips or not)
+                "regret_mean_flipped": float(loss[flip].mean()) if flip.any() else None,
                 "flips_to_runner_up": (
                     float(np.mean([r["rank_clean"] == 1 for r in flipped])) if flipped else None
                 ),
@@ -73,6 +76,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
         "flip_rate_wide",
         "share_tight",
         "regret_mean",
+        "regret_mean_flipped",
         "regret_p95",
         "regret_max",
         "flips_to_runner_up",
