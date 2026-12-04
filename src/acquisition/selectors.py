@@ -21,7 +21,7 @@ from src.acquisition.bounds import (
     exact_scores,
     gershgorin_floor,
     point_scores,
-    residual_error_bound,
+    residual_error_norm,
     score_intervals,
     score_intervals_fp,
 )
@@ -303,14 +303,14 @@ def eliminate(
             R_true[:, col_index(act)] = Rres
             solver.after_check(act, Rres)  # mixed precision may restart columns here
         if fp_safe:
-            eta = residual_error_bound(prob.A, Xact, Eact, fp_eta, fp_stats)  # (n, |act|)
+            eta_norm = residual_error_norm(prob.A, Xact, cand[act], fp_eta, fp_stats)  # (|act|,)
             if fp_eta == "exact":  # |A||X| is one extra sparse product per column
                 work.matvecs += act.size
                 work.check_matvecs += act.size
-            l_new, h_new = score_intervals_fp(
-                Xact, Rres, eta, cand[act], prob.targets, A_diag, prob.sigma2, fp_lam
+            l_new, h_new, rhat = score_intervals_fp(
+                Xact, Rres, eta_norm, cand[act], prob.targets, A_diag, prob.sigma2, fp_lam
             )  # fmt: skip
-            ratio = np.linalg.norm(eta, axis=0) / np.maximum(np.linalg.norm(Rres, axis=0), 1e-300)
+            ratio = eta_norm / np.maximum(rhat, 1e-300)
             fp_info["fp_max_eta_over_r"] = max(fp_info["fp_max_eta_over_r"], float(ratio.max()))
         else:
             # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.

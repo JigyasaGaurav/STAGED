@@ -112,3 +112,30 @@ def test_fp_safe_picks_exact_winner_on_grid(fp_eta):
     assert sel.chosen == ref_pick
     assert sel.extra["fp_lam"] <= prob.lam_floor
     assert sel.extra["fp_max_eta_over_r"] > 0.0
+
+
+@pytest.mark.parametrize("seed", [7, 25, 591])
+def test_eta_norm_bounds_true_residual_error(seed):
+    """||r^ - r|| (exact rationals) <= exact-mode bound <= cheap-mode bound."""
+    from src.acquisition.bounds import residual_error_norm
+
+    prob = mirror_path(seed)
+    n, cand = prob.n, prob.candidates
+    rng = np.random.default_rng(seed)
+    X = rng.standard_normal((n, cand.size)) * 10.0 ** rng.integers(-3, 3)  # (n, m) any iterate
+    E = np.zeros((n, cand.size))
+    E[cand, np.arange(cand.size)] = 1.0
+    R_hat = E - prob.A @ X  # computed residual, as in BlockPCG.true_residual
+    Ad = prob.A.toarray()
+    err = np.zeros(cand.size)
+    for j in range(cand.size):
+        sq = Fraction(0)
+        for i in range(n):
+            r_ij = Fraction(float(E[i, j])) - sum(
+                Fraction(float(Ad[i, k])) * Fraction(float(X[k, j])) for k in range(n) if Ad[i, k]
+            )
+            sq += (Fraction(float(R_hat[i, j])) - r_ij) ** 2
+        err[j] = float(sq) ** 0.5
+    exact = residual_error_norm(prob.A, X, cand, "exact")
+    cheap = residual_error_norm(prob.A, X, cand, "cheap")
+    assert np.all(err <= exact) and np.all(exact <= cheap)

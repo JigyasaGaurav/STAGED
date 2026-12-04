@@ -117,63 +117,72 @@ def gershgorin_floor(A) -> float:
     return lam
 
 
-def residual_error_bound(
+def residual_error_norm(
     A,
     X: np.ndarray,
-    E: np.ndarray,
+    cand: np.ndarray,
     mode: str = "cheap",
     stats: tuple[np.ndarray, int] | None = None,
 ) -> np.ndarray:
-    """eta (n, m) of rule (R) bounding |r^ - r| componentwise.
+    """Upper bound on ||eta_j||_2 (m,) for rule (R), right-hand sides e_{cand_j}.
 
     mode="exact" forms |A| |X| (one extra sparse product per column).
-    mode="cheap" uses (|A||x|)_i <= rowabs_i * ||x||_inf (no extra product, looser).
+    mode="cheap" uses (|A||x|)_i <= rowabs_i * ||x||_inf, which gives the closed form
+    ||eta_j||^2 = g^2 (||x_j||_inf^2 ||rowabs||^2 + 2 ||x_j||_inf rowabs_{c_j} + 1):
+    no extra product and no (n, m) temporary.
     """
     rowabs, k = stats if stats is not None else abs_row_stats(A)
+    n, m = X.shape
+    g = gamma(k + 1) * (1.0 + gamma(k + 3))  # (1 + gamma_{k+3}): rounding in forming eta
     if mode == "exact":
-        AX_abs = abs(A) @ np.abs(X)  # (n, m)
-    elif mode == "cheap":
-        AX_abs = rowabs[:, None] * np.abs(X).max(axis=0)[None, :]  # (n, m)
-    else:
-        raise ValueError(f"unknown fp_eta mode {mode!r}")
-    # Factor (1 + gamma_{k+3}) covers rounding in forming eta itself.
-    return gamma(k + 1) * (1.0 + gamma(k + 3)) * (np.abs(E) + AX_abs)
+        B = abs(A) @ np.abs(X)  # (n, m) = |A||X|
+        B[cand, np.arange(m)] += 1.0  # + |e_j|
+        return g * np.linalg.norm(B, axis=0) * (1.0 + gamma(n + 2))
+    if mode == "cheap":
+        xinf = np.abs(X).max(axis=0)  # (m,)
+        ra2 = float(rowabs @ rowabs)
+        nrm = np.sqrt(xinf**2 * ra2 + 2.0 * xinf * rowabs[cand] + 1.0)  # (m,)
+        return g * nrm * (1.0 + gamma(n + 8))  # n + 8: the dot product and the few flops above
+    raise ValueError(f"unknown fp_eta mode {mode!r}")
 
 
 def score_intervals_fp(
     X: np.ndarray,
     Rres: np.ndarray,
-    eta: np.ndarray,
+    eta_norm: np.ndarray,
     cand: np.ndarray,
     targets: np.ndarray,
     A_diag: np.ndarray,
     sigma2: float,
     lam: float,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Rounding-aware version of `score_intervals` (quadratic diag bound).
 
-    X (n, m) iterates, Rres (n, m) computed residuals r^, eta (n, m) from
-    `residual_error_bound`, lam from `gershgorin_floor`. Returns (lo, hi), each (m,),
-    that contain the exact score of the stored matrix whenever the standard model holds.
+    X (n, m) iterates, Rres (n, m) computed residuals r^, eta_norm (m,) from
+    `residual_error_norm`, lam from `gershgorin_floor`. Returns (lo, hi, ||r^||), each (m,);
+    [lo, hi] contains the exact score of the stored matrix whenever the standard model holds.
+    The two error dot products of rule (Q) are bounded by Cauchy-Schwarz,
+    |x|^T eta <= ||x|| ||eta|| and |x|^T |r^| <= ||x|| ||r^||, to avoid (n, m) temporaries.
     """
     n, m = X.shape
     cols = np.arange(m)
     g_n = gamma(n + 1)
+    rhat = np.linalg.norm(Rres, axis=0)  # (m,)
+    xnorm = np.linalg.norm(X, axis=0) * (1.0 + g_n)  # (m,), rounded up
     # ||r|| <= ||r^|| + ||eta||, each norm computed with relative error <= gamma_{n+1}.
-    rup = (np.linalg.norm(Rres, axis=0) + np.linalg.norm(eta, axis=0)) * (1.0 + g_n) ** 2  # (m,)
+    rup = (rhat * (1.0 + g_n) + eta_norm) * (1.0 + gamma(2))  # (m,)
     d = rup / lam * (1.0 + gamma(2))
     g_t = gamma(targets.size + 1)
     u_hat = np.linalg.norm(X[targets, :], axis=0)  # (m,)
     u_lo, u_hi = u_hat * (1.0 - g_t), u_hat * (1.0 + g_t)
     x_ii = X[cand, cols]
-    absX = np.abs(X)
     q_hat = x_ii + np.einsum("ij,ij->j", X, Rres)  # (m,) = x_i + x^T r^
-    dot_err = g_n * (np.abs(x_ii) + np.einsum("ij,ij->j", absX, np.abs(Rres)))  # (m,)
-    dq = (np.einsum("ij,ij->j", absX, eta) + dot_err) * (1.0 + g_n) ** 2  # (m,)
+    dot_err = g_n * (np.abs(x_ii) + xnorm * rhat * (1.0 + g_n))  # (m,)
+    dq = (xnorm * eta_norm + dot_err) * (1.0 + gamma(4))  # (m,)
     floor = (1.0 / A_diag[cand]) * (1.0 - gamma(1))  # 1/A_ii rounded down
     d_lo = np.maximum(floor, (q_hat - dq) * (1.0 - gamma(1)))
     d_hi = (q_hat + dq + rup**2 / lam) * (1.0 + gamma(4))
     g_c = gamma(8)  # remaining flops in the closing ratio
     lo = np.maximum(0.0, u_lo - d) ** 2 / (sigma2 + d_hi) * (1.0 - g_c)
     hi = (u_hi + d) ** 2 / (sigma2 + d_lo) * (1.0 + g_c)
-    return lo, hi
+    return lo, hi, rhat
