@@ -39,13 +39,24 @@ def _orbit_ties(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _orbit_summary(cfg, run_dir):
+    from src.analysis.orbit_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
+    "orbit_summary": _orbit_summary,
     "acquire": _acquire,
     "summarize": _summarize,
     "compare": _compare,
     "orbit_ties": _orbit_ties,
 }
-ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
+ANALYSIS_TASKS = {
+    "summarize",
+    "compare",
+    "orbit_summary",
+}  # read existing run dirs; never create one
 
 
 def main(argv: list[str] | None = None) -> None:

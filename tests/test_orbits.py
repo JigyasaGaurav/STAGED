@@ -55,3 +55,24 @@ def test_symmetry_verified_on_instances_and_rejected_under_perturbation():
             pos = {c: k for k, c in enumerate(prob.candidates)}
             for c in prob.candidates:
                 assert abs(g[pos[c]] - g[pos[mirror[c]]]) <= 1e-13 * g.max()
+
+
+def test_orbit_summary_counts_false_unique_claims():
+    from src.analysis.orbit_summary import summarize_orbits
+
+    base = {"family": "f", "seed": 1, "instance": 0, "max_set_size": 2, "is_best": True}
+    recs = [
+        {**base, "method": "plain", "status": "certified", "work_equiv": 10.0},
+        {
+            **base,
+            "method": "orb",
+            "status": "certified",
+            "work_equiv": 5.0,
+            "n_orbits": 3,
+            "n_verified": 1,
+        },
+    ]
+    res = summarize_orbits(recs, "orb", "plain")
+    rows = {r["method"]: r for r in res["rows"]}
+    assert rows["plain"]["false_unique"] == 1 and rows["orb"]["false_unique"] == 0
+    assert np.isclose(res["paired_work_ratio"]["by_family"]["f"]["geo_mean"], 0.5)

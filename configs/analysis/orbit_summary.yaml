@@ -1,0 +1,6 @@
+# Rates + paired work ratio for an orbit_ties run dir (src/analysis/orbit_summary.py).
+# uv run python main.py --config configs/analysis/orbit_summary.yaml run_dir=results/...
+task: orbit_summary
+run_dir: ???
+ratio_a: orbit_fp
+ratio_b: default_eps1e-9
