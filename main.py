@@ -51,6 +51,12 @@ def _geometry_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _ordering_summary(cfg, run_dir):
+    from src.analysis.ordering_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
@@ -58,6 +64,7 @@ TASKS = {
     "crossover": _crossover,
     "sweep_slopes": _sweep_slopes,
     "geometry_summary": _geometry_summary,
+    "ordering_summary": _ordering_summary,
 }
 ANALYSIS_TASKS = {
     "summarize",
@@ -65,6 +72,7 @@ ANALYSIS_TASKS = {
     "crossover",
     "sweep_slopes",
     "geometry_summary",
+    "ordering_summary",
 }  # read existing run dirs; never create one
 
 
