@@ -1,0 +1,7 @@
+# 029 spectral shard: 3D torus side 20, rewire_frac 0.01, tau 0.1, 5 seeds.
+base: _base_spectral.yaml
+output: {exp_name: spec_d3_side20_tau0.1_q0.01_p256}
+problem:
+  graph: {dim: 3, side: 20}
+sweep:
+  graph.rewire_frac: [0.01]
