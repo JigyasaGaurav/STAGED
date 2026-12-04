@@ -27,6 +27,28 @@ def gershgorin_upper(A: sp.csr_matrix) -> float:
     return float(np.max(np.asarray(absA.sum(axis=1)).ravel()))
 
 
+def laplacian_spectrum(
+    A: sp.csr_matrix, tau: float, observed: np.ndarray, sigma2: float, thresholds: list[float]
+) -> dict[str, float]:
+    """Full spectrum of the graph Laplacian L = A - tau I - (1/sigma2) P_obs (dense; small n only).
+
+    Records lam_2(L) (the spectral gap; lam_1 = 0 for a connected graph) and how many
+    eigenvalues of L lie below each threshold: the size of the smooth-mode cluster that sits
+    just above tau in the spectrum of A and slows CG down.
+    """
+    n = A.shape[0]
+    if n > 10_000:
+        raise ValueError("laplacian_spectrum is dense: use n <= 10000")
+    obs = np.zeros(n)
+    obs[observed] = 1.0 / sigma2
+    L = A.toarray() - np.diag(tau + obs)  # (n, n) dense
+    ev = np.linalg.eigvalsh(L)  # ascending
+    out = {"lap_lam2": float(ev[1]), "lap_lam1": float(ev[0])}
+    for t in thresholds:
+        out[f"lap_count_below_{t:g}"] = int(np.sum(ev < t))
+    return out
+
+
 def select_geometry_stats(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     """Ball volumes at cfg `radii`, mean hop distance, and the extreme eigenvalues of A."""
     t0 = time.perf_counter()
@@ -50,6 +72,10 @@ def select_geometry_stats(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selectio
     extra["lam_min"] = float(
         eigsh(A.tocsc(), k=1, sigma=0.0, which="LM", tol=tol, return_eigenvectors=False)[0]
     )
+    if cfg.get("laplacian_spectrum", False):
+        # build_problem sets lam_floor = tau (A = L + tau I + obs), so L = A - lam_floor I - obs.
+        extra.update(laplacian_spectrum(A, prob.lam_floor, prob.observed, prob.sigma2,
+                                        cfg.get("count_below", [0.5, 1.0])))  # fmt: skip
     extra["gershgorin_upper"] = gershgorin_upper(A)
     extra["lam_floor"] = float(prob.lam_floor)
     return Selection(

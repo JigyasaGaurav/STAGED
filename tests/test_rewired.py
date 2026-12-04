@@ -79,3 +79,17 @@ def test_geometry_summary_pairs_ratios_per_seed():
     # paired: mean(2/1, 2/4) = 1.25, not mean(b)/mean(a) = 0.8
     assert s["b.wall_ratio"][0] == pytest.approx(1.25)
     assert s["n_seeds"] == 2
+
+
+def test_laplacian_spectrum_recovers_L():
+    from src.acquisition.geometry import laplacian_spectrum
+
+    W, _ = rewired_grid_graph(4, np.random.default_rng(0), 1.0, 1.0, rewire_frac=0.0)
+    L = sp.diags(np.asarray(W.sum(axis=1)).ravel()) - W
+    obs = np.array([3, 7])
+    A = (L + sp.diags(0.1 + np.isin(np.arange(64), obs) / 0.5)).tocsr()
+    out = laplacian_spectrum(A, 0.1, obs, 0.5, [1.0])
+    # unit-weight 4x4x4 torus: eigenvalues sum_ax 2 - 2 cos(2 pi k / 4) -> lam_2 = 2
+    assert out["lap_lam1"] == pytest.approx(0.0, abs=1e-10)
+    assert out["lap_lam2"] == pytest.approx(2.0)
+    assert out["lap_count_below_1"] == 1

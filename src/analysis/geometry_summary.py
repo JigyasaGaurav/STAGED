@@ -23,7 +23,17 @@ import numpy as np  # noqa: E402
 from src.analysis.summarize import load_records  # noqa: E402
 from src.utils.io import write_json  # noqa: E402
 
-GEOMETRY = ["ball_r2_mean", "ball_r4_mean", "hop_mean", "lam_min", "lam_max", "gershgorin_upper"]
+GEOMETRY = [
+    "ball_r2_mean",
+    "ball_r4_mean",
+    "hop_mean",
+    "lam_min",
+    "lam_max",
+    "gershgorin_upper",
+    "lap_lam2",
+    "lap_count_below_0.5",
+    "lap_count_below_1",
+]  # lap_*: only if recorded
 PER_METHOD = ["wall_seconds", "work_equiv", "factor_nnz", "warm_retired_frac", "patch_fill"]
 
 
@@ -59,8 +69,9 @@ def collect(records: list[dict[str, Any]], key: str, ref: str) -> dict[float, di
 
 
 def to_markdown(stats: dict[float, dict[str, Any]], methods: list[str], ref: str) -> str:
-    lines = ["| q | seeds | ball r2 | ball r4 | hop mean | lam_min | lam_max | Gersh |",
-             "|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    head = ("| q | seeds | ball r2 | ball r4 | hop mean | lam_min | lam_max | Gersh | lam2(L) | "
+            "#eig(L)<0.5 | #eig(L)<1 |")  # fmt: skip
+    lines = [head, "|---|---|---|---|---|---|---|---|---|---|---|"]
     for q, s in stats.items():
         cells = [f"{q:g}", str(s["n_seeds"])] + [
             f"{s[g][0]:.3g}" if g in s else "-" for g in GEOMETRY
