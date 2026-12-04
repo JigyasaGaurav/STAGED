@@ -1,0 +1,28 @@
+# 023 orbit-certificate: on exactly mirror-symmetric problems the best score is attained by a
+# whole orbit, so a strict certificate (eps 0) cannot terminate. Certify the maximizing orbit
+# instead (src/acquisition/orbits.py). Perturbed families are negative controls (symmetry must
+# be rejected). Hypotheses fixed before the run: resources/docs/agents/023_20261204_orbit-certificate.md.
+task: orbit_ties
+seeds: [3407, 3408, 3409, 3410, 3411]
+n_instances: 20  # per family and seed
+output: {root: results, idea: orbit-certificate, exp_name: CHANGE_ME}
+families:
+  - {name: path, kind: mirror_path, length_low: 3, length_high: 60, taus: [1.0, 0.1, 0.01],
+     sigma2: 0.5, n_obs_pairs: 0}
+  - {name: grid, kind: mirror_grid, side: 16, taus: [1.0, 0.1], sigma2: 0.5, n_obs_pairs: 3,
+     pool_orbits: 32}
+  - {name: grid_asym_obs, kind: mirror_grid, side: 16, taus: [1.0, 0.1], sigma2: 0.5,
+     n_obs_pairs: 3, pool_orbits: 32, perturb: asym_obs}
+  - {name: grid_asym_weight, kind: mirror_grid, side: 16, taus: [1.0, 0.1], sigma2: 0.5,
+     n_obs_pairs: 3, pool_orbits: 32, perturb: asym_weight}
+methods:
+  - {name: strict_fp, type: adaptive, chunk: 4, max_iters: 500, eps_abs: 0.0, eps_rel: 0.0,
+     diag_bound: quadratic, fp_safe: true, precond: {kind: jacobi}}
+  - {name: strict_plain, type: adaptive, chunk: 4, max_iters: 500, eps_abs: 0.0, eps_rel: 0.0,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: default_eps1e-9, type: adaptive, chunk: 4, max_iters: 500, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, fp_safe: true, precond: {kind: jacobi}}
+  - name: orbit_fp
+    type: orbit
+    inner: {type: adaptive, chunk: 4, max_iters: 500, eps_abs: 0.0, eps_rel: 0.0,
+            diag_bound: quadratic, fp_safe: true, precond: {kind: jacobi}}

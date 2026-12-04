@@ -1,0 +1,5 @@
+# smallest run: 1 seed, 3 instances per family
+base: _base.yaml
+seeds: [3407]
+n_instances: 3
+output: {exp_name: sanity}
