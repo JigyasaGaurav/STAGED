@@ -1,0 +1,12 @@
+# Size scaling at tau 1 (graph family): patch cost is local (ball ~322 nodes at r6), so the
+# certified selection should stay ~flat in n apart from the one global residual product per
+# candidate, while the direct ND Cholesky solve grows. Sides 48 / 64 (n = 110,592 / 262,144).
+base: graph_tau1.0.yaml
+output: {exp_name: graph_tau1.0_side48-64_p256_large}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6, type: patch_adaptive, patch_radius: 6, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+sweep:
+  graph.side: [48, 64]
