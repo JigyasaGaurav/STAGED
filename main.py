@@ -33,7 +33,18 @@ def _compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare}
+def _orbit_ties(cfg, run_dir):
+    from src.experiments.orbit_ties import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {
+    "acquire": _acquire,
+    "summarize": _summarize,
+    "compare": _compare,
+    "orbit_ties": _orbit_ties,
+}
 ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
 
 
