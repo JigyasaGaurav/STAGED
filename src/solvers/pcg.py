@@ -16,6 +16,16 @@ import scipy.sparse as sp
 from src.solvers.preconditioners import Preconditioner, build_preconditioner
 
 
+def col_index(c: np.ndarray) -> slice | np.ndarray:
+    """Column index for c: a slice when c is one contiguous increasing run.
+
+    Writing through a slice is ~30x faster than fancy-index scatter on C-ordered state.
+    """
+    if c.size and c[-1] - c[0] == c.size - 1 and (c.size == 1 or np.all(np.diff(c) == 1)):
+        return slice(int(c[0]), int(c[-1]) + 1)
+    return c
+
+
 @dataclass
 class WorkCounter:
     matvecs: int = 0  # sparse A-products, including true-residual checks
@@ -94,7 +104,7 @@ class BlockPCG:
         self.done[cols] = rho <= 0.0
 
     def iterate(self, cols: np.ndarray) -> np.ndarray:
-        return self.X[:, cols]
+        return np.take(self.X, cols, axis=1)  # (n, |cols|)
 
     def full_iterate(self) -> np.ndarray:
         return self.X
@@ -115,31 +125,38 @@ class BlockPCG:
             c = cols[~self.done[cols]]
             if c.size == 0:
                 return
-            P = self.P[:, c]
+            # np.take returns a C-ordered block; P[:, c] returns an F-ordered one that
+            # scipy then copies before the product (several times slower, worst in float32).
+            ix = col_index(c)
+            P = np.take(self.P, c, axis=1)  # (n, |c|)
             AP = self.A @ P  # (n, |c|)
             self.work.matvecs += c.size
             if self.low:
                 self.work.low_matvecs += c.size
             pAp = np.einsum("ij,ij->j", P, AP)
             alpha = self.rho[c] / pAp
-            self.X[:, c] += alpha * P
-            self.R[:, c] -= alpha * AP
-            Z = self.M.apply(self.R[:, c])
+            self.X[:, ix] = np.take(self.X, c, axis=1) + alpha * P
+            R = np.take(self.R, c, axis=1) - alpha * AP
+            self.R[:, ix] = R
+            Z = self.M.apply(R)
             self.work.precond_applies += c.size
-            rho_new = np.einsum("ij,ij->j", self.R[:, c], Z)
+            rho_new = np.einsum("ij,ij->j", R, Z)
             beta = np.divide(rho_new, self.rho[c], out=np.zeros_like(rho_new), where=rho_new > 0)
-            self.Z[:, c] = Z
-            self.P[:, c] = Z + beta * P
+            self.Z[:, ix] = Z
+            self.P[:, ix] = Z + beta * P
             self.rho[c] = rho_new
             self.iters[c] += 1
             self.done[c] |= rho_new <= self.rho_stop[c]
 
-    def true_residual(self, cols: np.ndarray, B: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def true_residual(
+        self, cols: np.ndarray, B: np.ndarray, X: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Recompute r = b - A x for the given columns (counted as check work).
 
+        X, if given, must be self.iterate(cols) (saves recomputing it).
         Returns (AX, R) restricted to `cols`, each (n, |cols|).
         """
-        AX = self.A @ self.X[:, cols]  # (n, |cols|)
+        AX = self.A @ (self.iterate(cols) if X is None else X)  # (n, |cols|)
         self.work.matvecs += cols.size
         self.work.check_matvecs += cols.size
         return AX, B - AX
@@ -217,7 +234,8 @@ class MixedPCG:
         return self.inner.state_bytes + self.base.nbytes
 
     def iterate(self, cols: np.ndarray) -> np.ndarray:
-        return self.base[:, cols] + self.scale[cols] * self.inner.X[:, cols]  # (n, |cols|)
+        base = np.take(self.base, cols, axis=1)  # (n, |cols|)
+        return base + self.scale[cols] * np.take(self.inner.X, cols, axis=1)
 
     def full_iterate(self) -> np.ndarray:
         return self.iterate(np.arange(self.base.shape[1]))
@@ -228,15 +246,18 @@ class MixedPCG:
     def step(self, cols: np.ndarray, k: int = 1) -> None:
         self.inner.step(cols, k)
 
-    def true_residual(self, cols: np.ndarray, B: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        AX = self.A @ self.iterate(cols)  # (n, |cols|) float64
+    def true_residual(
+        self, cols: np.ndarray, B: np.ndarray, X: np.ndarray | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        AX = self.A @ (self.iterate(cols) if X is None else X)  # (n, |cols|) float64
         self.work.matvecs += cols.size
         self.work.check_matvecs += cols.size
         return AX, B - AX
 
     def after_check(self, cols: np.ndarray, R_true: np.ndarray) -> None:
         tnorm = np.linalg.norm(R_true, axis=0)  # (|cols|,)
-        drift = np.linalg.norm(R_true - self.scale[cols] * self.inner.R[:, cols], axis=0)
+        R_rec = np.take(self.inner.R, cols, axis=1)  # (n, |cols|) float32
+        drift = np.linalg.norm(R_true - self.scale[cols] * R_rec, axis=0)
         want = (self.inner.done[cols] | (drift > self.drift_tol * tnorm)) & ~self.frozen[cols]
         can = want & (tnorm > 0.0) & (self.n_restarts[cols] < self.max_restarts)
         stop = cols[want & ~can]  # exact (zero residual) or out of restarts

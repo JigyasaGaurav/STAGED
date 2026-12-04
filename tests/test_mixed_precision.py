@@ -75,3 +75,12 @@ def test_mixed_final_intervals_contain_exact_scores(seed):
     tol = 1e-12 * max(1.0, g.max())
     assert np.all(sel.extra["lo"] <= g + tol) and np.all(g <= sel.extra["hi"] + tol)
     assert sel.work["low_matvecs"] > 0
+
+
+def test_cols_helper_slices_only_contiguous_runs():
+    from src.solvers.pcg import col_index
+
+    assert col_index(np.arange(3, 7)) == slice(3, 7)
+    assert col_index(np.array([5])) == slice(5, 6)
+    np.testing.assert_array_equal(col_index(np.array([1, 2, 4])), [1, 2, 4])
+    np.testing.assert_array_equal(col_index(np.array([0, 2, 1])), [0, 2, 1])

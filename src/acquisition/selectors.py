@@ -19,7 +19,7 @@ import numpy as np
 from src.acquisition.bounds import exact_scores, point_scores, score_intervals
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
-from src.solvers.pcg import BlockPCG, WorkCounter, make_pcg
+from src.solvers.pcg import BlockPCG, WorkCounter, col_index, make_pcg
 from src.solvers.preconditioners import build_preconditioner
 
 
@@ -266,6 +266,7 @@ def eliminate(
             act = np.arange(m)
             Rres = R_true
             Xact = solver.iterate(act)
+            Eact = E
             warm_eval = False
         else:
             eligible = active & ~solver.done & (solver.iters < cap)
@@ -277,13 +278,14 @@ def eliminate(
                 break
             solver.step(act, chunk)
             rounds += 1
-            _, Rres = solver.true_residual(act, E[:, act])
-            R_true[:, act] = Rres
-            Xact = solver.iterate(act)  # (n, |act|) float64, matches Rres
+            Xact = solver.iterate(act)  # (n, |act|) float64
+            Eact = np.take(E, act, axis=1)
+            _, Rres = solver.true_residual(act, Eact, Xact)
+            R_true[:, col_index(act)] = Rres
             solver.after_check(act, Rres)  # mixed precision may restart columns here
         # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
         l_new, h_new = score_intervals(
-            Xact, E[:, act] - Rres, Rres, cand[act], prob.targets, A_diag,
+            Xact, Eact - Rres, Rres, cand[act], prob.targets, A_diag,
             prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
         )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
