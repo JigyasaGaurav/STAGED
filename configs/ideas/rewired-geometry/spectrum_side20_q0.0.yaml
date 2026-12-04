@@ -1,0 +1,12 @@
+# 027 / queue 59: Laplacian spectrum (lam_2, eigenvalues below 0.5 and 1) at side 20, rewire_frac 0.0.
+# L does not depend on tau; the solver rows are not needed, so only the geometry diagnostic runs.
+base: _base.yaml
+output: {exp_name: spectrum_side20_q0.0}
+problem:
+  graph: {side: 20}
+  gp: {tau: 0.1}
+sweep:
+  graph.rewire_frac: [0.0]
+methods:
+  - {name: geometry, type: geometry_stats, radii: [2, 4], distance_sources: 32, laplacian_spectrum: true,
+     count_below: [0.5, 1.0]}
