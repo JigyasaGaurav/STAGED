@@ -21,9 +21,10 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import splu
 
-from src.acquisition.bounds import score_intervals
+from src.acquisition.bounds import exact_scores, score_intervals
 from src.acquisition.selectors import Selection, _unit_rhs, adaptive_selection, eliminate
 from src.gp.model import GraphGPProblem
+from src.solvers.direct import factorize
 from src.solvers.pcg import WorkCounter
 
 
@@ -88,3 +89,52 @@ def select_patch_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selectio
         **stats,
     }
     return adaptive_selection(prob, cfg, el, work, t0, extra)
+
+
+def select_patch_oracle(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
+    """DIAGNOSTIC ONLY (queue 55): how pessimistic is the radius ||r|| / lam for patch iterates?
+
+    Uses the exact columns S = A^{-1} E (direct solve), i.e. the answer itself, so its wall
+    time and pick mean nothing. For each candidate: d* = ||s_i - x|| (exact error norm),
+    d_floor = ||r|| / lam (the certified radius), chi = d_floor / d*. Retirement before any
+    PCG step is measured with the certified intervals and with oracle intervals (radius d*),
+    each as hi < max lo over the pool.
+    """
+    t0 = time.perf_counter()
+    cand = prob.candidates
+    X0, stats = patch_warm_start(prob.A, cand, int(cfg["patch_radius"]))
+    E = _unit_rhs(prob.n, cand)  # (n, m)
+    R0 = E - prob.A @ X0  # (n, m) true residual
+    fac = factorize(prob.A, cfg["ordering"], prob.coords, int(cfg.get("nd_leaf", 2)))
+    S = fac.solve_columns(prob.n, cand, int(cfg.get("batch", 256)))  # (n, m) exact columns
+    g = exact_scores(S, cand, prob.targets, prob.sigma2)  # (m,)
+    d_star = np.linalg.norm(S - X0, axis=0)  # (m,)
+    d_floor = np.linalg.norm(R0, axis=0) / prob.lam_floor  # (m,)
+    args = (X0, E - R0, R0, cand, prob.targets, prob.A.diagonal(), prob.sigma2, prob.lam_floor,
+            cfg.get("diag_bound", "quadratic"))  # fmt: skip
+    lo_c, hi_c = score_intervals(*args)
+    lo_o, hi_o = score_intervals(*args, radius=d_star)
+    # Containment must hold for both (exact arithmetic); a violation would be a bug.
+    tol = 1e-10 * max(float(g.max()), 1e-300)
+    contained = bool(
+        ((lo_c <= g + tol) & (g <= hi_c + tol) & (lo_o <= g + tol) & (g <= hi_o + tol)).all()
+    )
+    chi = d_floor / np.maximum(d_star, 1e-300)
+    extra = {
+        "patch_radius": int(cfg["patch_radius"]),
+        "chi_median": float(np.median(chi)),
+        "chi_min": float(chi.min()),
+        "chi_max": float(chi.max()),
+        "d_star_median": float(np.median(d_star)),
+        "d_floor_median": float(np.median(d_floor)),
+        "retired_certified": float(np.mean(hi_c < lo_c.max())),
+        "retired_oracle": float(np.mean(hi_o < lo_o.max())),
+        "intervals_contain_exact": contained,
+        **stats,
+    }
+    return Selection(
+        method=cfg["name"], chosen=int(cand[np.argmax(g)]), status="oracle",
+        wall_seconds=time.perf_counter() - t0,
+        work={"matvecs": 0, "check_matvecs": 0, "precond_applies": 0, "work_equiv": 0.0},
+        peak_state_bytes=0, extra=extra,
+    )  # fmt: skip

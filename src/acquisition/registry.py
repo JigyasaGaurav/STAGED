@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from src.acquisition.patch import select_patch_adaptive
+from src.acquisition.patch import select_patch_adaptive, select_patch_oracle
 from src.acquisition.recycling import STATEFUL
 from src.acquisition.selectors import SELECTORS, Selection
 from src.gp.model import GraphGPProblem
@@ -17,7 +17,10 @@ from src.gp.model import GraphGPProblem
 Selector = Callable[[GraphGPProblem, dict[str, Any]], Selection]
 
 # Selectors that build on selectors.py live in their own modules (no import cycle).
-EXTRA_SELECTORS: dict[str, Selector] = {"patch_adaptive": select_patch_adaptive}
+EXTRA_SELECTORS: dict[str, Selector] = {
+    "patch_adaptive": select_patch_adaptive,
+    "patch_oracle": select_patch_oracle,  # diagnostic only (uses the exact solution)
+}
 
 
 def make_selector(mcfg: dict[str, Any]) -> Selector:

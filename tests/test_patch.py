@@ -7,7 +7,12 @@ import pytest
 import scipy.sparse as sp
 
 from src.acquisition.bounds import score_intervals
-from src.acquisition.patch import graph_balls, patch_warm_start, select_patch_adaptive
+from src.acquisition.patch import (
+    graph_balls,
+    patch_warm_start,
+    select_patch_adaptive,
+    select_patch_oracle,
+)
 from src.acquisition.selectors import select_direct
 from src.gp.model import laplacian
 from src.solvers.pcg import BlockPCG, WorkCounter
@@ -72,3 +77,37 @@ def test_patch_intervals_contain_exact_and_pick_matches(seed):
         sel = select_patch_adaptive(prob, {**CFG, "patch_radius": radius})
         ref, _ = select_direct(prob, {"name": "d", "ordering": "COLAMD", "batch": 64})
         assert sel.status == "certified" and sel.chosen == ref.chosen
+
+
+ORACLE = {"name": "oracle", "ordering": "COLAMD", "batch": 64, "diag_bound": "quadratic"}
+
+
+def test_oracle_path4_known_answer():
+    from src.gp.model import GraphGPProblem
+
+    prob = GraphGPProblem(path4(), np.array([0]), np.arange(4), sigma2=1.0, lam_floor=1.0)
+    sel = select_patch_oracle(prob, {**ORACLE, "patch_radius": 1})
+    # e = s - x = (2, 4, 10, 5)/105, ||r|| = 1/5, lam = 1  ->  chi = (1/5) / (sqrt(145)/105)
+    assert sel.extra["d_star_median"] == pytest.approx(np.sqrt(145) / 105, rel=1e-12)
+    assert sel.extra["chi_median"] == pytest.approx(21 / np.sqrt(145), rel=1e-12)
+    np.testing.assert_allclose(dense_scores(prob), [199 / 714], rtol=1e-13)
+    assert sel.extra["intervals_contain_exact"]
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_oracle_intervals_nested_in_certified(seed):
+    prob = small_problem(seed, kind="knn", tau=0.05)
+    cand = prob.candidates
+    X0, _ = patch_warm_start(prob.A, cand, 2)
+    E = np.eye(prob.n)[:, cand]
+    R0 = E - prob.A @ X0
+    S = np.linalg.inv(prob.A.toarray())[:, cand]
+    d_star = np.linalg.norm(S - X0, axis=0)
+    args = (X0, E - R0, R0, cand, prob.targets, prob.A.diagonal(), prob.sigma2, prob.lam_floor)
+    lo_c, hi_c = score_intervals(*args)
+    lo_o, hi_o = score_intervals(*args, radius=d_star)
+    assert (d_star <= np.linalg.norm(R0, axis=0) / prob.lam_floor * (1 + 1e-12)).all()  # chi >= 1
+    assert (lo_o >= lo_c * (1 - 1e-12)).all() and (hi_o <= hi_c * (1 + 1e-12)).all()
+    sel = select_patch_oracle(prob, {**ORACLE, "patch_radius": 2})
+    assert sel.extra["intervals_contain_exact"] and sel.extra["chi_min"] >= 1 - 1e-12
+    assert sel.extra["retired_oracle"] >= sel.extra["retired_certified"]

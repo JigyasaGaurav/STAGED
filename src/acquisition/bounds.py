@@ -39,23 +39,26 @@ def score_intervals(
     sigma2: float,
     lam: float,
     diag_bound: str = "quadratic",
+    radius: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Certified [l, h] for each column. X, AX, Rres are (n, m); returns two (m,) arrays.
 
     diag_bound="quadratic" uses the bound above (error shrinks with ||r||^2).
     diag_bound="radius" bounds (s_i)_i by x_i +/- d (error shrinks with ||r||): ablation.
+    radius: optional (m,) bound d >= ||s_i - x|| replacing ||r|| / lam (e.g. the exact error
+    norm in an oracle audit). Then r^T A^{-1} r = e^T r <= ||r|| d (Cauchy-Schwarz, A e = r).
     """
     m = cand.size
     cols = np.arange(m)
     rnorm = np.linalg.norm(Rres, axis=0)  # (m,)
-    d = rnorm / lam
+    d = rnorm / lam if radius is None else radius
     u = np.linalg.norm(X[targets, :], axis=0)  # (m,)
     x_ii = X[cand, cols]
     floor = 1.0 / A_diag[cand]  # 1/A_ii <= (A^{-1})_ii by Cauchy-Schwarz
     if diag_bound == "quadratic":
         q = 2.0 * x_ii - np.einsum("ij,ij->j", X, AX)  # (m,)
         d_lo = np.maximum(floor, q)
-        d_hi = q + rnorm**2 / lam
+        d_hi = q + (rnorm**2 / lam if radius is None else rnorm * radius)
     elif diag_bound == "radius":
         d_lo = np.maximum(floor, x_ii - d)
         d_hi = x_ii + d
