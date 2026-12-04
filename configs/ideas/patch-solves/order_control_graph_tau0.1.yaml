@@ -1,0 +1,14 @@
+# Order control: wall of the cold method dropped more than its work in the first sweep
+# (tau 0.1, r2: work 0.875x, wall 0.617x). Run the cold method LAST and a second copy first
+# to see whether the first PCG method in a process pays a one-off cost (memory first touch).
+base: graph_tau0.1.yaml
+output: {exp_name: order_control_graph_tau0.1_side32_p256}
+methods:
+  - {name: adaptive_rr_first, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r2, type: patch_adaptive, patch_radius: 2, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6, type: patch_adaptive, patch_radius: 6, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
