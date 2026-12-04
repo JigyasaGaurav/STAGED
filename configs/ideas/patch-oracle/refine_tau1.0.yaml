@@ -1,0 +1,9 @@
+# 026 patch-oracle (queue 55): DIAGNOSTIC. Same states as 024 (refine_tau1.0); per candidate the
+# certified radius ||r||/lam vs the exact error norm d* = ||s_i - x|| of the patch iterate, and the
+# retirement an oracle radius would give. Uses the exact solution: wall times are meaningless.
+base: ../patch-solves/refine_tau1.0.yaml
+output: {idea: patch-oracle, exp_name: refine_tau1.0_side32_p256_oracle}
+methods:
+  - {name: oracle_r4, type: patch_oracle, patch_radius: 4, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: oracle_r6, type: patch_oracle, patch_radius: 6, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: oracle_r12, type: patch_oracle, patch_radius: 12, ordering: ND_GRID, batch: 256, nd_leaf: 2}
