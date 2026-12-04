@@ -45,15 +45,29 @@ def _path_analysis(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _sensitivity(cfg, run_dir):
+    from src.experiments.sensitivity import run
+
+    run(cfg, run_dir)
+
+
+def _sensitivity_summary(cfg, run_dir):
+    from src.analysis.sensitivity import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
+    "sensitivity_summary": _sensitivity_summary,
+    "sensitivity": _sensitivity,
     "summarize": _summarize,
     "compare": _compare,
     "gap_analysis": _gap_analysis,
     "path_analysis": _path_analysis,
 }
 # Analysis tasks read existing run dirs; they never create one.
-ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis"}
+ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis", "sensitivity_summary"}
 
 
 def main(argv: list[str] | None = None) -> None:
