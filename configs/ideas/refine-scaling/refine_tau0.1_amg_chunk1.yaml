@@ -1,0 +1,14 @@
+# 022 follow-up (queue 46): certified AMG with chunk 1 (and 2) so iteration counts are not
+# quantised to multiples of 4; same states as refine_tau0.1_precond.yaml.
+base: _base.yaml
+output: {exp_name: refine_tau0.1_side12-32_amg_chunk1}
+problem:
+  graph: {h_power: 2.0}
+  gp: {tau: 0.1}
+methods:
+  - {name: adaptive_amg_c1, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: amg, max_coarse: 10}}
+  - {name: adaptive_amg_c2, type: adaptive, chunk: 2, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: amg, max_coarse: 10}}
+  - {name: adaptive_rr_c1, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
