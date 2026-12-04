@@ -1,0 +1,7 @@
+# 017 retime-3d: rerun 013's n = 262k point (3D side 64, tau 0.1, 5 seeds, 10 steps) with the
+# block-PCG indexing fix (44f2369). The fresh direct referee runs only on the first and last step
+# (it took ~85% of each 013 shard); the exact Woodbury ND scores referee the steps in between and
+# are checked against the fresh solve on steps 0 and 9 (ref_check_max_rel).
+base: ../recycled-3d/side64_tau0.1.yaml
+output: {idea: retime-3d}
+direct: {steps: [0, 9], fallback: woodbury_nd}
