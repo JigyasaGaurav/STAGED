@@ -59,6 +59,32 @@ class SSOR:
         return self.omega * (2.0 - self.omega) * z
 
 
+class AMG:
+    """One smoothed-aggregation algebraic multigrid V-cycle (pyamg) as M^{-1}.
+
+    Symmetric smoothing (pyamg's default symmetric Gauss-Seidel pre/post sweeps) keeps the
+    V-cycle a symmetric positive definite operator, as PCG requires. Applied column by
+    column. Cycle complexity (work per apply in fine-level matvecs) is stored for logging.
+    """
+
+    name = "amg"
+
+    def __init__(self, A: sp.csr_matrix, max_coarse: int = 10) -> None:
+        import pyamg
+
+        self.ml = pyamg.smoothed_aggregation_solver(
+            A.tocsr(), symmetry="symmetric", max_coarse=max_coarse
+        )
+        self.M = self.ml.aspreconditioner(cycle="V")
+        self.cycle_complexity = float(self.ml.cycle_complexity(cycle="V"))
+
+    def apply(self, R: np.ndarray) -> np.ndarray:
+        Z = np.empty_like(R)  # (n, k)
+        for j in range(R.shape[1]):
+            Z[:, j] = self.M.matvec(R[:, j])
+        return Z
+
+
 def build_preconditioner(cfg: dict[str, Any], A: sp.csr_matrix) -> Preconditioner:
     kind = cfg["kind"]
     if kind == "none":
@@ -67,4 +93,6 @@ def build_preconditioner(cfg: dict[str, Any], A: sp.csr_matrix) -> Preconditione
         return Jacobi(A)
     if kind == "ssor":
         return SSOR(A, float(cfg.get("omega", 1.0)))
+    if kind == "amg":
+        return AMG(A, int(cfg.get("max_coarse", 10)))
     raise ValueError(f"unknown preconditioner: {kind}")

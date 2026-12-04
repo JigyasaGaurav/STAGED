@@ -28,3 +28,22 @@ def test_h_power_does_not_change_rng_consumption():
     build_graph(base, rng0)
     build_graph({**base, "h_power": 2.0}, rng2)
     assert rng0.uniform() == rng2.uniform()
+
+
+def test_amg_preconditioner_is_symmetric_and_accelerates_cg():
+    from src.solvers.pcg import BlockPCG, WorkCounter
+    from src.solvers.preconditioners import build_preconditioner
+
+    W = _grid(2.0, side=10)
+    A = (sp.diags(np.asarray(W.sum(axis=1)).ravel()) - W + sp.eye(W.shape[0])).tocsr()
+    M = build_preconditioner({"kind": "amg"}, A)
+    R = np.random.default_rng(0).standard_normal((A.shape[0], 2))
+    Z = M.apply(R)
+    assert abs(R[:, 0] @ Z[:, 1] - R[:, 1] @ Z[:, 0]) < 1e-10 * np.abs(Z).max()
+    iters = {}
+    for kind in ("jacobi", "amg"):
+        s = BlockPCG(A, R, build_preconditioner({"kind": kind}, A), WorkCounter())
+        while np.linalg.norm(s.R, axis=0).max() > 1e-8 and s.iters.max() < 2000:
+            s.step(np.arange(2))
+        iters[kind] = s.iters.max()
+    assert iters["amg"] * 3 < iters["jacobi"]
