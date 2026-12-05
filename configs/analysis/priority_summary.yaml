@@ -1,0 +1,6 @@
+# uv run python main.py --config configs/analysis/priority_summary.yaml run_dir=results/priority-interval/<date>/<exp>
+# Priority-interval audit summary (037).
+task: priority_summary
+run_dir: ???
+threshold: 0.2  # H: path interval width
+out_dir: null

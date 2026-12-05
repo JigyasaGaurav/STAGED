@@ -63,18 +63,32 @@ def _failure_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _priority_summary(cfg, run_dir):
+    from src.analysis.priority_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "failure_audit": _failure_audit,
     "priority_audit": _priority_audit,
     "failure_summary": _failure_summary,
+    "priority_summary": _priority_summary,
     "summarize": _summarize,
     "compare": _compare,
     "gap_analysis": _gap_analysis,
     "path_analysis": _path_analysis,
 }
 # Analysis tasks read existing run dirs; they never create one.
-ANALYSIS_TASKS = {"summarize", "compare", "gap_analysis", "path_analysis", "failure_summary"}
+ANALYSIS_TASKS = {
+    "summarize",
+    "compare",
+    "gap_analysis",
+    "path_analysis",
+    "failure_summary",
+    "priority_summary",
+}
 
 
 def main(argv: list[str] | None = None) -> None:
