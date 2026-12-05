@@ -1,0 +1,16 @@
+# 035 ablation at side 40 (n = 64k): eigenvector candidates (triple Fiedler value on a cube),
+# eigensolver (AMG-preconditioned LOBPCG vs shift-invert Lanczos) and leaf size.
+base: _base.yaml
+output: {exp_name: ablation_d3_side40_tau1.0_p256}
+problem:
+  graph: {side: 40}
+methods:
+  - {name: direct_ndgrid, type: direct, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: direct_ndspectral, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 8,
+     nd_spectral: {dense_max: 300, n_candidates: 1, eig_solver: shift_invert}}
+  - {name: spec_cand3, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 8,
+     nd_spectral: {dense_max: 300, n_candidates: 3, eig_solver: shift_invert}}
+  - {name: spec_lobpcg, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 8,
+     nd_spectral: {dense_max: 300, n_candidates: 1, eig_solver: lobpcg_amg}}
+  - {name: spec_leaf2, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 2,
+     nd_spectral: {dense_max: 300, n_candidates: 1, eig_solver: shift_invert}}
