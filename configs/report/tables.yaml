@@ -36,8 +36,7 @@ tables:
   - name: recycling3d
     caption: >-
       Recycling on 3D grids (7-point stencil), 10-step greedy batches, 256 candidates, 5 seeds per column;
-      paired geometric-mean ratio of batch totals (bootstrap 95\% intervals, omitted for width: within
-      2\% of the ratio for work and flops, up to 30\% for wall time). Woodbury = factor $A$ once
+      paired geometric-mean ratio of batch totals (95\% intervals within 2\% for work and flops, up to 30\% for wall time). Woodbury = factor $A$ once
       under nested dissection, then rank-1 updates of the exact candidate columns; flops counted as a
       Cholesky factorization plus one solve per candidate, plus the rank-1 updates on both sides.
       Ratios below 1 favour recycled certified selection; every pick is exact. The last row times the first,
