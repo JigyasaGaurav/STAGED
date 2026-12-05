@@ -226,3 +226,24 @@ def test_warm_preconditioner_switches_after_first_step():
             assert s.work["work_equiv"] == s.work["matvecs"]
         prob = prob.observe(best)
     assert rcfg["precond"]["kind"] == "amg"  # the caller's config is not mutated
+
+
+def test_cold_polish_gives_near_exact_warm_starts_and_same_picks():
+    """Known answer: exact cold columns -> the next warm residual is only r_i - gamma_i r_b."""
+    prob = small_problem(15, "grid", tau=0.1)
+    plain, pol = RecycledAdaptive(), RecycledAdaptive()
+    pc = {"kind": "amg", "max_coarse": 10, "warm": {"kind": "jacobi"}}
+    base = {**ADAPT, "winner_tol": 1e-12, "precond": pc}
+    pcfg = {**base, "cold_polish_tol": 1e-12}
+    for step in range(3):
+        best = int(prob.candidates[np.argmax(dense_scores(prob))])
+        s0, s1 = plain(prob, base), pol(prob, pcfg)
+        assert s0.chosen == s1.chosen == best and s1.status == "certified", step
+        assert ("polish_matvecs" in s1.extra) == (step == 0)
+        assert "polish_matvecs" not in s0.extra
+        if step == 0:
+            assert s1.extra["polish_matvecs"] > 0 and s1.extra["polish_capped"] == 0
+            assert s1.work["matvecs"] > s0.work["matvecs"]
+        if step == 1:
+            assert s1.extra["warm_res_median"] < 1e-10 < s0.extra["warm_res_median"]
+        prob = prob.observe(best)

@@ -24,6 +24,10 @@ of A_t and lam_floor of A_t), so freezing changes cost only, never correctness.
 Warm preconditioner (`precond.warm: {kind: ...}`): every step after the first uses this
 preconditioner config instead (e.g. AMG for the cold first step, Jacobi once warm starts
 leave only the error the previous step could not see). Work is counted with the kind used.
+Cold polish (`cold_polish_tol`, recycled_adaptive only): on a cold step, once the pick is
+certified, keep iterating every column to ||r_i|| <= tol. The pick is unchanged; later warm
+starts inherit the extra accuracy (exact cold columns -> warm residuals are only the
+Sherman-Morrison residual of the refined winner, r_i' = r_i - gamma_i r_b).
 
 Methods (one instance per (sweep point, seed); call once per greedy step, in order):
 - recycled_adaptive: certified elimination warm-started from recycled iterates.
@@ -202,6 +206,27 @@ class Recycler:
         return X0, R0, info
 
 
+def _polish(
+    prob: GraphGPProblem,
+    cfg: dict[str, Any],
+    work: WorkCounter,
+    X: np.ndarray,
+    R: np.ndarray,
+    M: Preconditioner,
+    tol: float,
+) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+    """Over-solve a cold step's columns to ||r_i|| <= tol AFTER the pick is certified.
+
+    The pick is unchanged (it is already certified); only the iterates handed to the next
+    step get more accurate, so later recycled warm starts begin closer to the solution.
+    (X, R): eliminate's iterates and their true residuals, (n, m) each. Work is counted.
+    """
+    mv0, t = work.matvecs, time.perf_counter()
+    Xp, Rp, n_capped, _, _ = uniform_solve(prob, {**cfg, "tol": tol}, work, X, R, M)
+    return Xp, Rp, {"polish_matvecs": work.matvecs - mv0, "polish_capped": n_capped,
+                    "polish_seconds": time.perf_counter() - t}  # fmt: skip
+
+
 class RecycledAdaptive:
     """Certified elimination per step, warm-started from recycled iterates."""
 
@@ -216,7 +241,12 @@ class RecycledAdaptive:
         M, pinfo = self.rec.preconditioner(prob, cfg)
         info.update(pinfo)
         el = eliminate(prob, cfg, work, X0, R0, M)
-        self.rec.store(prob, el.X, el.R)
+        X, R = el.X, el.R
+        tol = cfg.get("cold_polish_tol")
+        if tol is not None and not info["warm"]:
+            X, R, pinfo = _polish(prob, cfg, work, X, R, M, float(tol))
+            info.update(pinfo)
+        self.rec.store(prob, X, R)
         info["n_iterated"] = int((el.iters > 0).sum())
         return adaptive_selection(prob, cfg, el, work, t0, info)
 
