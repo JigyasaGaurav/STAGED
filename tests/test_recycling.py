@@ -157,3 +157,38 @@ def test_nd_grid_rejects_non_grid_coords():
     prob = small_problem(1, "knn")
     with pytest.raises(ValueError):
         WoodburyDirect()(prob, {"name": "w", "ordering": "ND_GRID", "batch": 64})
+
+
+@pytest.mark.parametrize(
+    "targets", [{"kind": "all"}, {"kind": "region", "center": [0.5, 0.5, 0.5], "radius": 0.3}]
+)
+def test_woodbury_compressed_matches_full_woodbury(targets):
+    """Compressed (m, m) state gives the same scores and picks as full columns over many steps."""
+    from src.acquisition.recycling import WoodburyCompressed, sm_gram_update
+    from src.gp.model import build_problem
+
+    cfg = {
+        "graph": {"kind": "grid", "dim": 3, "side": 6, "weight_low": 0.5, "weight_high": 1.5},
+        "gp": {"tau": 0.1, "sigma2": 0.5, "n_observed": 4},
+        "pool": {"kind": "random", "size": 40},
+        "targets": targets,
+    }
+    prob = build_problem(cfg, np.random.default_rng(5))
+    nd = {"name": "w", "ordering": "ND_GRID", "nd_leaf": 2, "batch": 16}
+    full, comp = WoodburyDirect(), WoodburyCompressed()
+    for step in range(20):
+        sf, sc = full(prob, nd), comp(prob, nd)
+        np.testing.assert_allclose(comp.last_scores, full.last_scores, rtol=1e-10)
+        np.testing.assert_allclose(comp.last_scores, dense_scores(prob), rtol=1e-8)
+        assert sc.chosen == sf.chosen and sc.extra["refactored"] == (step == 0)
+        if step > 0:
+            m = prob.candidates.size
+            assert sc.extra["chol_flops"] == 8.0 * m * m
+            assert sc.peak_state_bytes - comp.factor_nnz * 12 == 2 * m * m * 8
+        prob = prob.observe(sf.chosen)
+
+    # known answer for the Gram update: 2 x 2 identity-like state, sigma2 = 1
+    G, Sc = np.array([[2.0, 1.0], [1.0, 3.0]]), np.array([[1.0, 0.5], [0.5, 2.0]])
+    Gn, Scn = sm_gram_update(G, Sc, 0, 1.0)  # gamma = 0.5 / 2 = 0.25
+    np.testing.assert_allclose(Scn, [[2.0 - 0.5 * 0.25]])
+    np.testing.assert_allclose(Gn, [[3.0 - 2 * 1.0 * 0.25 + 2.0 * 0.25**2]])

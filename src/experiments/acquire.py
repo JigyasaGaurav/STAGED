@@ -83,8 +83,8 @@ def _referee_plan(cfg: dict[str, Any]) -> tuple[set[int] | None, int | None]:
     fallback = None
     if fb_name is not None:
         kind = cfg["methods"][names.index(fb_name)]["type"] if fb_name in names else None
-        if kind != "woodbury_direct":
-            raise ValueError(f"direct.fallback={fb_name!r} must name a woodbury_direct method")
+        if kind not in ("woodbury_direct", "woodbury_compressed"):
+            raise ValueError(f"direct.fallback={fb_name!r} must name a woodbury method")
         fallback = names.index(fb_name)
     steps = d.get("steps")
     if steps is None:
