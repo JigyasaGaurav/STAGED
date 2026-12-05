@@ -124,3 +124,25 @@ def test_tighten_to_zero_recovers_exact_ratio():
     U, _ = online_upper(np.array(F), np.array(top_g))
     Uc, _ = online_upper(np.array(V), np.array(top_h))
     assert np.isclose(L / Uc, F[-1] / U, rtol=1e-6)
+
+
+def test_scope_nondiagonal_weights_break_submodularity():
+    """Scope of the 031 proposition (round 12-05a): with a NON-diagonal W = R^T R the objective
+    can be supermodular even for an M-matrix A_0. A = [[2, -1], [-1, 2]], R = (1, -1), sigma2 = 1:
+    F({1}) = F({2}) = 1/15 but F({1, 2}) = 1/6 > 2/15, so the online bound would undercount. With
+    R = I (diagonal W) the same A gives 1/3 each and 7/12 <= 2/3 (diminishing returns)."""
+
+    def F(A0: np.ndarray, S: list[int], W: np.ndarray) -> float:
+        A = A0.copy()
+        A[S, S] += 1.0
+        return float(np.trace(W @ (np.linalg.inv(A0) - np.linalg.inv(A))))
+
+    A0 = np.array([[2.0, -1.0], [-1.0, 2.0]])
+    R = np.array([[1.0, -1.0]])
+    W = R.T @ R
+    fr = [Fraction(F(A0, S, W)).limit_denominator(1000) for S in ([0], [1], [0, 1])]
+    assert fr == [Fraction(1, 15), Fraction(1, 15), Fraction(1, 6)]
+    assert fr[2] > fr[0] + fr[1]  # supermodular pair
+    assert topk_sum(np.array([1 / 15, 1 / 15]), 2) < 1 / 6  # t = 0 online bound below OPT
+    fi = [Fraction(F(A0, S, np.eye(2))).limit_denominator(1000) for S in ([0], [1], [0, 1])]
+    assert fi == [Fraction(1, 3), Fraction(1, 3), Fraction(7, 12)] and fi[2] <= fi[0] + fi[1]
