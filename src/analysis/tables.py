@@ -89,9 +89,13 @@ def render_table(spec: dict[str, Any], digits: int) -> str:
     lines = _header(spec, [spec.get("row_header", "")] + [c["header"] for c in cols])
     for row in spec["rows"]:
         ci = bool(spec.get("ci", True))  # false: ratios only (wide tables)
+        # row["run_dirs"] (optional, one per column) points a row at other runs of the same points
+        dirs = row.get("run_dirs") or [c["run_dir"] for c in cols]
+        if len(dirs) != len(cols):
+            raise ValueError(f"row {row['label']!r}: {len(dirs)} run_dirs for {len(cols)} columns")
         cells = [
-            ratio_cell(Path(c["run_dir"]) / f"{row['compare']}.json", digits, ci, c.get("group"))
-            for c in cols
+            ratio_cell(Path(d) / f"{row['compare']}.json", digits, ci, c.get("group"))
+            for d, c in zip(dirs, cols, strict=True)
         ]
         lines.append(" & ".join([row["label"], *cells]) + " \\\\")
     return "\n".join(lines + _FOOTER)
