@@ -1,0 +1,6 @@
+# uv run python main.py --config configs/analysis/failure_summary.yaml run_dir=results/sensor-failure/<date>/<exp>
+# Single-sensor failure audit summary (034).
+task: failure_summary
+run_dir: ???
+threshold: 0.8  # H1: retained fraction after the worst single failure
+out_dir: null
