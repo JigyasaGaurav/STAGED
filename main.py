@@ -57,6 +57,18 @@ def _priority_audit(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _robust_audit(cfg, run_dir):
+    from src.experiments.robust import run
+
+    run(cfg, run_dir)
+
+
+def _robust_summary(cfg, run_dir):
+    from src.analysis.robust_summary import run
+
+    run(cfg, run_dir)
+
+
 def _failure_summary(cfg, run_dir):
     from src.analysis.failure_summary import run
 
@@ -73,6 +85,8 @@ TASKS = {
     "acquire": _acquire,
     "failure_audit": _failure_audit,
     "priority_audit": _priority_audit,
+    "robust_audit": _robust_audit,
+    "robust_summary": _robust_summary,
     "failure_summary": _failure_summary,
     "priority_summary": _priority_summary,
     "summarize": _summarize,
@@ -88,6 +102,7 @@ ANALYSIS_TASKS = {
     "path_analysis",
     "failure_summary",
     "priority_summary",
+    "robust_summary",
 }
 
 

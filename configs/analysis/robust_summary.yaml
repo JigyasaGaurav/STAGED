@@ -1,0 +1,6 @@
+# uv run python main.py --config configs/analysis/robust_summary.yaml run_dir=results/range-robust/<date>/<exp>
+# Range-robust design summary (041).
+task: robust_summary
+run_dir: ???
+out_dir: null
+plot_budget: 10  # budget shown in robust_loss.pdf
