@@ -51,6 +51,12 @@ def _failure_audit(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _realized_benefit(cfg, run_dir):
+    from src.experiments.realized import run
+
+    run(cfg, run_dir)
+
+
 def _failure_summary(cfg, run_dir):
     from src.analysis.failure_summary import run
 
@@ -61,6 +67,7 @@ TASKS = {
     "acquire": _acquire,
     "failure_audit": _failure_audit,
     "failure_summary": _failure_summary,
+    "realized_benefit": _realized_benefit,
     "summarize": _summarize,
     "compare": _compare,
     "gap_analysis": _gap_analysis,

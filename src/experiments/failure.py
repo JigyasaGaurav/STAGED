@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from src.acquisition.failure import failure_losses, gains, objective_dense, observe_cov
+from src.acquisition.failure import failure_losses, greedy_picks, objective_dense, observe_cov
 from src.experiments.acquire import sweep_points
 from src.gp.model import build_problem
 from src.utils.io import append_jsonl, seed_everything, write_json
@@ -68,12 +68,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             C0 = np.linalg.inv(A0)
             C0 = 0.5 * (C0 + C0.T)  # symmetrize the computed inverse (rounding only)
             T, s2, pool = prob.targets, prob.sigma2, prob.candidates.copy()
-            C, cand, picks = C0.copy(), pool.copy(), []
-            for _ in range(budgets[-1]):  # exact greedy path
-                b = int(cand[np.argmax(gains(C, cand, T, s2))])
-                picks.append(b)
-                observe_cov(C, b, s2)
-                cand = cand[cand != b]
+            picks = greedy_picks(C0, pool, T, s2, budgets[-1])  # exact greedy path
             rows = []
             for k in budgets:
                 S = np.array(picks[:k])

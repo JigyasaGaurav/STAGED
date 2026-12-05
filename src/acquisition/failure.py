@@ -28,6 +28,19 @@ def gains(C: np.ndarray, cand: np.ndarray, targets: np.ndarray, sigma2: float) -
     return num / (sigma2 + C[cand, cand])
 
 
+def greedy_picks(
+    C0: np.ndarray, pool: np.ndarray, targets: np.ndarray, sigma2: float, steps: int
+) -> list[int]:
+    """Exact greedy path (dense covariance, Sherman-Morrison updates); C0 is not modified."""
+    C, cand, picks = C0.copy(), pool.copy(), []
+    for _ in range(steps):
+        b = int(cand[np.argmax(gains(C, cand, targets, sigma2))])
+        picks.append(b)
+        observe_cov(C, b, sigma2)
+        cand = cand[cand != b]
+    return picks
+
+
 def failure_losses(
     C_S: np.ndarray, S: np.ndarray, targets: np.ndarray, sigma2: float
 ) -> np.ndarray:
