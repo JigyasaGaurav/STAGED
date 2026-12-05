@@ -1,0 +1,18 @@
+# H2 (set after the 10-step side-64 results): polish pays only past ~13 warm steps, so test 32 greedy steps.
+base: _base.yaml
+greedy_steps: 32
+direct: {steps: [0, 31], fallback: woodbury_nd}
+seeds: [3407, 3408, 3409, 3410, 3411]
+output: {exp_name: refine_side64_tau1.0_p64_k32}
+problem:
+  gp: {tau: 1.0}
+methods:
+  - {name: rec_rr_hyb, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_p8, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     cold_polish_tol: 1.0e-8, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+sweep:
+  graph.side: [64]

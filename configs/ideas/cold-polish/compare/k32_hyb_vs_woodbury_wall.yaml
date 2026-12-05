@@ -1,0 +1,8 @@
+# 038: paired wall ratio rec_rr_hyb / woodbury_nd over the 32-step batch (side 64 tau 1).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/cold-polish/20261205/refine_side64_tau1.0_p64_k32]
+method_a: rec_rr_hyb
+method_b: woodbury_nd
+metric: wall_seconds
+sum_steps: true
+steps: null

@@ -1,0 +1,8 @@
+# 038: paired work_equiv ratio rec_rr_hyb_p8 / rec_rr_hyb, summed over the greedy batch (steps null).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/cold-polish/20261205/refine_side32_tau0.1_p64_k10, results/cold-polish/20261205/refine_side32_tau1.0_p64_k10, results/cold-polish/20261205/refine_side48_tau0.1_p64_k10, results/cold-polish/20261205/refine_side48_tau1.0_p64_k10, results/cold-polish/20261205/refine_side64_tau0.1_p64_k10, results/cold-polish/20261205/refine_side64_tau1.0_p64_k10]
+method_a: rec_rr_hyb_p8
+method_b: rec_rr_hyb
+metric: work_equiv
+sum_steps: true
+steps: null
