@@ -51,6 +51,12 @@ def _failure_audit(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _priority_audit(cfg, run_dir):
+    from src.experiments.priority import run
+
+    run(cfg, run_dir)
+
+
 def _failure_summary(cfg, run_dir):
     from src.analysis.failure_summary import run
 
@@ -60,6 +66,7 @@ def _failure_summary(cfg, run_dir):
 TASKS = {
     "acquire": _acquire,
     "failure_audit": _failure_audit,
+    "priority_audit": _priority_audit,
     "failure_summary": _failure_summary,
     "summarize": _summarize,
     "compare": _compare,
