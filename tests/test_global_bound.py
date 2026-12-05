@@ -1,0 +1,83 @@
+"""Global certificate (031): known-answer path, submodularity, online bound >= optimum."""
+
+from __future__ import annotations
+
+from fractions import Fraction
+
+import numpy as np
+import pytest
+
+from src.acquisition.global_bound import brute_force_optimum, objective, online_upper, topk_sum
+from src.acquisition.selectors import select_adaptive
+from tests.test_core import dense_scores, small_problem
+
+CERT = {"name": "c", "chunk": 2, "max_iters": 2000, "eps_abs": 0.0, "eps_rel": 1e-9,
+        "precond": {"kind": "jacobi"}, "diag_bound": "quadratic",
+        "keep_intervals": True}  # fmt: skip
+
+
+def _path4() -> np.ndarray:
+    L = np.diag([1.0, 2.0, 2.0, 1.0]) - np.eye(4, k=1) - np.eye(4, k=-1)
+    return L + np.eye(4)  # tau = 1, unit weights
+
+
+def test_path_known_answer():
+    """Unit 4-path, tau = sigma2 = 1, all targets: optimum pair = endpoints, F = 128/231, and
+    the t = 0 online bound (two largest initial gains) is 199/357."""
+    A0, T = _path4(), np.arange(4)
+    best, arg = brute_force_optimum(A0, np.arange(4), 2, T, 1.0)
+    assert arg == (0, 3)
+    assert Fraction(best).limit_denominator(10_000) == Fraction(128, 231)
+    g0 = np.array([objective(A0, [i], T, 1.0) for i in range(4)])
+    assert Fraction(topk_sum(g0, 2)).limit_denominator(10_000) == Fraction(199, 357)
+
+
+def test_topk_and_online_upper():
+    assert topk_sum(np.array([3.0, 1.0, 2.0]), 2) == 5.0
+    assert topk_sum(np.array([3.0]), 2) == 3.0
+    assert online_upper(np.array([0.0, 2.0, 3.0]), np.array([5.0, 2.5, 4.0])) == (4.5, 1)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_diminishing_returns(seed):
+    """M-matrix A_0, 0/1 targets: g_i(S) >= g_i(T) for S subset of T (random nested sets)."""
+    prob = small_problem(seed, kind="knn", tau=0.05)
+    A0, T, s2 = prob.A.toarray(), prob.targets, prob.sigma2
+    rng = np.random.default_rng(seed)
+    nodes = rng.permutation(prob.n)
+    S, Tset, i = list(nodes[:3]), list(nodes[:8]), int(nodes[10])
+    gS = objective(A0, S + [i], T, s2) - objective(A0, S, T, s2)
+    gT = objective(A0, Tset + [i], T, s2) - objective(A0, Tset, T, s2)
+    assert gS >= gT - 1e-12
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+@pytest.mark.parametrize("k", [2, 3])
+def test_online_bounds_cover_optimum(seed, k):
+    """Exact and certified online bounds (greedy path, certified intervals) are >= the true
+    optimum over all k-subsets of a 16-node pool, and the certified lower value <= F(greedy)."""
+    prob = small_problem(seed, kind="grid", tau=0.2)
+    prob.candidates = prob.candidates[:: max(1, prob.candidates.size // 16)][:16]
+    A0, T, s2 = prob.A.toarray(), prob.targets, prob.sigma2
+    opt, _ = brute_force_optimum(A0, prob.candidates, k, T, s2)
+    F, V, top_g, top_h, L = [0.0], [0.0], [], [], 0.0
+    p = prob
+    for t in range(k + 1):
+        g = dense_scores(p)
+        sel = select_adaptive(p, CERT)
+        lo, hi = np.asarray(sel.extra["lo"]), np.asarray(sel.extra["hi"])
+        assert (lo <= g * (1 + 1e-9) + 1e-15).all() and (g <= hi * (1 + 1e-9) + 1e-15).all()
+        top_g.append(topk_sum(g, k))
+        top_h.append(topk_sum(hi, k))
+        b = int(np.argmax(g))
+        assert sel.chosen == int(p.candidates[b])
+        if t < k:
+            F.append(F[-1] + g[b])
+            V.append(V[-1] + hi[b])
+            L += lo[b]
+            p = p.observe(int(p.candidates[b]))
+    U, _ = online_upper(np.array(F), np.array(top_g))
+    Uc, _ = online_upper(np.array(V), np.array(top_h))
+    assert F[-1] <= opt * (1 + 1e-12) <= U * (1 + 1e-9) <= Uc * (1 + 1e-9) + 1e-15
+    assert L <= F[-1] * (1 + 1e-9)
+    assert F[-1] / opt >= 1 - 1 / np.e  # Nemhauser guarantee, sanity

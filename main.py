@@ -57,7 +57,21 @@ def _ordering_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _global_bound(cfg, run_dir):
+    from src.experiments.global_bound import run
+
+    run(cfg, run_dir)
+
+
+def _global_summary(cfg, run_dir):
+    from src.analysis.global_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
+    "global_summary": _global_summary,
+    "global_bound": _global_bound,
     "acquire": _acquire,
     "summarize": _summarize,
     "compare": _compare,
@@ -67,6 +81,7 @@ TASKS = {
     "ordering_summary": _ordering_summary,
 }
 ANALYSIS_TASKS = {
+    "global_summary",
     "summarize",
     "compare",
     "crossover",
