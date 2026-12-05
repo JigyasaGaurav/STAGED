@@ -1,0 +1,7 @@
+# 042 extension: METIS vs ND_GRID vs MMD direct cost at the cost table's small sizes (sides 10-25),
+# so every row of the table can be rescaled to a METIS baseline.
+base: _base.yaml
+methods:
+  - {name: direct_ndgrid, type: direct, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: metis_s0, type: direct, ordering: ND_METIS, batch: 256,
+     nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}}
