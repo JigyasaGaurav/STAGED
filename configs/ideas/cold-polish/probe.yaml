@@ -1,0 +1,7 @@
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: probe_refine_side32_tau1.0_p64_k10}
+problem:
+  gp: {tau: 1.0}
+sweep:
+  graph.side: [32]

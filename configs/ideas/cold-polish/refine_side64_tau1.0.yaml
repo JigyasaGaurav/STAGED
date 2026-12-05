@@ -1,0 +1,7 @@
+base: _base.yaml
+seeds: [3407, 3408, 3409, 3410, 3411]
+output: {exp_name: refine_side64_tau1.0_p64_k10}
+problem:
+  gp: {tau: 1.0}
+sweep:
+  graph.side: [64]

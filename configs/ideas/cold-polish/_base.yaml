@@ -1,0 +1,21 @@
+# 038 cold-polish (queue 87): over-solve the certified cold step so recycled warm steps start closer.
+# Same refined 3D grids, pool, seeds and referee as 036 (frozen-amg); only the method list changes.
+base: ../frozen-amg/_base.yaml
+output: {idea: cold-polish, exp_name: CHANGE_ME}
+methods:
+  - {name: rec_rr_hyb, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_p8, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     cold_polish_tol: 1.0e-8, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_p10, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     cold_polish_tol: 1.0e-10, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_amg_frz, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, freeze: true}}
+  - {name: rec_rr_amg_frz_p8, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     cold_polish_tol: 1.0e-8, precond: {kind: amg, max_coarse: 10, freeze: true}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}
