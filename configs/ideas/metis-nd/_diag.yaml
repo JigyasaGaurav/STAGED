@@ -1,0 +1,7 @@
+# 042 diagnostic: why 035's shift-invert spectral ND reached 0.79x ND_GRID flops at side 64 while
+# LOBPCG (tol 1e-6) got 0.96x. Separators depend only on the pattern (unweighted Laplacian), so
+# one seed suffices. Each variant logs separator nodes per recursion depth (sep_by_depth).
+base: _base.yaml
+seeds: [3407]
+problem:
+  graph: {side: 64}

@@ -1,0 +1,5 @@
+base: _diag.yaml
+output: {exp_name: diag_si_d3_side64}
+methods:
+  - {name: spec_si, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 8,
+     nd_spectral: {dense_max: 300, n_candidates: 1, eig_solver: shift_invert}}

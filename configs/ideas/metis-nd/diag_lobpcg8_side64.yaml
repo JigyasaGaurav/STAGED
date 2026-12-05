@@ -1,0 +1,6 @@
+base: _diag.yaml
+output: {exp_name: diag_lobpcg_tol1e-8_d3_side64}
+methods:
+  - {name: spec_lobpcg_tol1e-8, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 8,
+     nd_spectral: {dense_max: 300, n_candidates: 1, eig_solver: lobpcg_amg, lobpcg_tol: 1.0e-8,
+                   lobpcg_maxiter: 1000}}
