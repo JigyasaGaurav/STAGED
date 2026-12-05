@@ -21,6 +21,7 @@ from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import BlockPCG, WorkCounter, col_index, make_pcg
 from src.solvers.preconditioners import build_preconditioner
+from src.solvers.quadrature import radau_radius
 
 
 @dataclass
@@ -216,8 +217,13 @@ def eliminate(
     work: WorkCounter,
     X0: np.ndarray | None = None,
     R0: np.ndarray | None = None,
+    lo0: np.ndarray | None = None,
+    hi0: np.ndarray | None = None,
 ) -> Elimination:
     """Certified elimination. Intervals are intersected across checkpoints.
+
+    lo0, hi0: optional (m,) certified intervals known before any iteration (e.g. warm intervals
+    with a Gauss-Radau radius, 030); they are intersected with every later evaluation.
 
     Warm start: X0 (n, m) with its exact residual R0 = E - A X0. Intervals are then
     evaluated once before any iteration, so candidates whose warm interval is already
@@ -235,6 +241,9 @@ def eliminate(
                      ("cap_unresolved") and record the open interval gap.
     eps = eps_abs + eps_rel * l_b. eps=0 gives the strict rule, which cannot stop on
     an exact tie; that is intended and reported.
+    Gauss-Radau radius at checks (cfg `radau: {k, every}`, 030): every `every`-th round the
+    checked columns get the radius of quadrature.radau_radius (k extra matvecs per column)
+    instead of ||r|| / lam. every = 0 (default): only the warm intervals use it (warm_intervals).
     """
     n, cand = prob.n, prob.candidates
     m = cand.size
@@ -244,6 +253,8 @@ def eliminate(
     if allocation not in ("round_robin", "race"):
         raise ValueError(f"unknown allocation {allocation!r}")
     race_width = int(cfg.get("race_width", 1))
+    rcfg = cfg.get("radau") or {}
+    radau_k, radau_every = int(rcfg.get("k", 0)), int(rcfg.get("every", 0))
     warmup = int(cfg.get("warmup_chunks", 1))
     if chunk < 1 or cap < 1 or race_width < 1 or warmup < 0:
         raise ValueError("need chunk >= 1, max_iters >= 1, race_width >= 1, warmup_chunks >= 0")
@@ -253,7 +264,8 @@ def eliminate(
     solver = make_pcg(prob.A, E, cfg, work, X0, R0)
     A_diag = prob.A.diagonal()
     R_true = E.copy() if R0 is None else R0.copy()  # (n, m) true residual at last check
-    lo, hi = np.zeros(m), np.full(m, np.inf)
+    lo = np.zeros(m) if lo0 is None else np.maximum(0.0, lo0)
+    hi = np.full(m, np.inf) if hi0 is None else hi0.copy()
     active = np.ones(m, dtype=bool)
     trace: list[dict[str, Any]] = []
     status = "cap_unresolved"
@@ -286,9 +298,15 @@ def eliminate(
             R_true[:, col_index(act)] = Rres
             solver.after_check(act, Rres)  # mixed precision may restart columns here
         # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
+        radius = energy = None
+        if radau_every > 0 and radau_k > 0 and rounds > 0 and rounds % radau_every == 0:
+            radius, energy = radau_radius(prob.A, Rres, radau_k, prob.lam_floor)
+            work.matvecs += radau_k * act.size
+            work.check_matvecs += radau_k * act.size
         l_new, h_new = score_intervals(
             Xact, Eact - Rres, Rres, cand[act], prob.targets, A_diag,
             prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
+            radius=radius, energy_upper=energy,
         )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
         hi[act] = np.minimum(hi[act], h_new)

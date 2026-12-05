@@ -40,6 +40,7 @@ def score_intervals(
     lam: float,
     diag_bound: str = "quadratic",
     radius: np.ndarray | None = None,
+    energy_upper: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Certified [l, h] for each column. X, AX, Rres are (n, m); returns two (m,) arrays.
 
@@ -47,6 +48,8 @@ def score_intervals(
     diag_bound="radius" bounds (s_i)_i by x_i +/- d (error shrinks with ||r||): ablation.
     radius: optional (m,) bound d >= ||s_i - x|| replacing ||r|| / lam (e.g. the exact error
     norm in an oracle audit). Then r^T A^{-1} r = e^T r <= ||r|| d (Cauchy-Schwarz, A e = r).
+    energy_upper: optional (m,) bound >= r^T A^{-1} r (e.g. Gauss-Radau, quadrature.py); the
+    quadratic diagonal bound then uses the smaller of it and ||r|| d.
     """
     m = cand.size
     cols = np.arange(m)
@@ -58,7 +61,10 @@ def score_intervals(
     if diag_bound == "quadratic":
         q = 2.0 * x_ii - np.einsum("ij,ij->j", X, AX)  # (m,)
         d_lo = np.maximum(floor, q)
-        d_hi = q + (rnorm**2 / lam if radius is None else rnorm * radius)
+        quad = rnorm * d  # >= e^T r = r^T A^{-1} r; equals ||r||^2 / lam without a radius
+        if energy_upper is not None:
+            quad = np.minimum(quad, energy_upper)
+        d_hi = q + quad
     elif diag_bound == "radius":
         d_lo = np.maximum(floor, x_ii - d)
         d_hi = x_ii + d

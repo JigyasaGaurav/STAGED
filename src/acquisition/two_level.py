@@ -32,8 +32,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import splu
 
-from src.acquisition.bounds import score_intervals
-from src.acquisition.patch import patch_warm_start
+from src.acquisition.patch import patch_warm_start, warm_intervals
 from src.acquisition.selectors import Selection, _unit_rhs, adaptive_selection, eliminate
 from src.gp.model import GraphGPProblem
 from src.solvers.pcg import WorkCounter
@@ -127,14 +126,11 @@ def select_two_level_patch(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selecti
     t_warm = time.perf_counter() - t0
     work.matvecs += m  # final true residual R0
     work.check_matvecs += m
-    E = _unit_rhs(prob.n, cand)  # (n, m)
-    lo, hi = score_intervals(
-        X0, E - R0, R0, cand, prob.targets, prob.A.diagonal(), prob.sigma2, prob.lam_floor,
-        cfg.get("diag_bound", "quadratic"),
-    )  # fmt: skip
-    retired0 = float(np.mean(hi < lo.max()))
-    el = eliminate(prob, cfg, work, X0, R0)
+    lo, hi, _, rstats = warm_intervals(prob, cfg, X0, R0, work)
+    retired0 = float(np.mean(hi < lo.max()))  # fraction certified out before any PCG step
+    el = eliminate(prob, cfg, work, X0, R0, lo, hi)
     extra = {
+        **rstats,
         "patch_radius": int(cfg["patch_radius"]),
         "order": str(cfg.get("order", "lc")),
         "patch_seconds": t_warm,

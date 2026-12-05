@@ -26,6 +26,7 @@ from src.acquisition.selectors import Selection, _unit_rhs, adaptive_selection, 
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import WorkCounter
+from src.solvers.quadrature import radau_radius
 
 
 def graph_balls(A: sp.csr_matrix, cand: np.ndarray, radius: int) -> sp.csc_matrix:
@@ -64,6 +65,41 @@ def patch_warm_start(
     return X0, stats
 
 
+def warm_intervals(
+    prob: GraphGPProblem, cfg: dict[str, Any], X0: np.ndarray, R0: np.ndarray, work: WorkCounter
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, float]]:
+    """Certified intervals (m,) x2 and the error radius used (m,) for warm iterates X0
+    with true residuals R0 (n, m).
+
+    Default: the residual radius ||r|| / lam (bounds.py). With cfg `radau: {k: K}` (030), K
+    Lanczos steps on each residual give Gauss-Radau upper bounds (quadrature.py) on
+    ||e||_A^2 = r^T A^{-1} r and ||e||^2 = r^T A^{-2} r; the radius is the smallest of
+    ||r|| / lam, sqrt(Q(t^-2)) and sqrt(Q(t^-1) / lam), and Q(t^-1) also tightens the diagonal
+    bound. Costs K matvecs per column (counted in `work`).
+    """
+    cand, m = prob.candidates, prob.candidates.size
+    E = _unit_rhs(prob.n, cand)  # (n, m)
+    args = (X0, E - R0, R0, cand, prob.targets, prob.A.diagonal(), prob.sigma2, prob.lam_floor,
+            cfg.get("diag_bound", "quadratic"))  # fmt: skip
+    d_res = np.linalg.norm(R0, axis=0) / prob.lam_floor  # (m,) residual radius
+    rcfg = cfg.get("radau")
+    if rcfg is None:
+        lo, hi = score_intervals(*args)
+        return lo, hi, d_res, {}
+    k = int(rcfg["k"])
+    t0 = time.perf_counter()
+    radius, energy = radau_radius(prob.A, R0, k, prob.lam_floor)  # (m,) each
+    work.matvecs += k * m
+    lo, hi = score_intervals(*args, radius=radius, energy_upper=energy)
+    extra = {
+        "radau_k": k,
+        "radau_seconds": time.perf_counter() - t0,
+        "radau_radius_median": float(np.median(radius)),
+        "radau_over_residual_median": float(np.median(radius / np.maximum(d_res, 1e-300))),
+    }
+    return lo, hi, radius, extra
+
+
 def select_patch_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     """Certified elimination warm-started from local patch solves (radius cfg `patch_radius`)."""
     t0 = time.perf_counter()
@@ -76,14 +112,11 @@ def select_patch_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selectio
     R0 = E - prob.A @ X0  # true residual, computed globally: counted as one check per column
     work.matvecs += m
     work.check_matvecs += m
-    # Diagnostic only: how much the warm intervals alone retire (eliminate repeats this eval).
-    lo, hi = score_intervals(
-        X0, E - R0, R0, cand, prob.targets, prob.A.diagonal(), prob.sigma2, prob.lam_floor,
-        cfg.get("diag_bound", "quadratic"),
-    )  # fmt: skip
-    retired0 = float(np.mean(hi < lo.max()))
-    el = eliminate(prob, cfg, work, X0, R0)
+    lo, hi, _, rstats = warm_intervals(prob, cfg, X0, R0, work)
+    retired0 = float(np.mean(hi < lo.max()))  # fraction certified out before any PCG step
+    el = eliminate(prob, cfg, work, X0, R0, lo, hi)
     extra = {
+        **rstats,
         "patch_radius": int(cfg["patch_radius"]),
         "patch_seconds": t_patch,
         "warm_retired_frac": retired0,
@@ -127,7 +160,17 @@ def select_patch_oracle(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         ((lo_c <= g + tol) & (g <= hi_c + tol) & (lo_o <= g + tol) & (g <= hi_o + tol)).all()
     )
     chi = d_floor / np.maximum(d_star, 1e-300)
+    rad_extra: dict[str, Any] = {}
+    if "radau" in cfg:  # 030: how close does the Gauss-Radau radius get to d*?
+        lo_r, hi_r, d_rad, rst = warm_intervals(prob, cfg, X0, R0, WorkCounter())
+        ok_r = (lo_r <= g + tol) & (g <= hi_r + tol) & (d_star <= d_rad * (1 + 1e-10))
+        contained &= bool(ok_r.all())
+        chi_r = d_rad / np.maximum(d_star, 1e-300)
+        rad_extra = {**rst, "chi_radau_median": float(np.median(chi_r)),
+                     "chi_radau_min": float(chi_r.min()), "chi_radau_max": float(chi_r.max()),
+                     "retired_radau": float(np.mean(hi_r < lo_r.max()))}  # fmt: skip
     extra = {
+        **rad_extra,
         "patch_radius": int(cfg["patch_radius"]),
         "chi_median": float(np.median(chi)),
         "chi_min": float(chi.min()),
