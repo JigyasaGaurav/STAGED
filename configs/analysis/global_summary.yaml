@@ -1,0 +1,6 @@
+# uv run python main.py --config configs/analysis/global_summary.yaml run_dirs=[...] [out_dir=...]
+# Global-certificate ratios (031): exact F_k/U and certified L_k/U_cert per setting, tau, budget.
+task: global_summary
+run_dirs: ???
+threshold: 0.9
+out_dir: null

@@ -1,0 +1,8 @@
+# kNN graph in the unit square (2D random geometry), region targets.
+base: _base.yaml
+output: {exp_name: knn_n4000_k8_p256}
+problem:
+  graph: {kind: knn, n: 4000, k: 8, lengthscale_factor: 1.0}
+  targets: {kind: region, center: [0.3, 0.3], radius: 0.25}
+direct: {name: direct_mmd, ordering: MMD_AT_PLUS_A, batch: 256}
+sweep: {gp.tau: [0.1, 1.0]}
