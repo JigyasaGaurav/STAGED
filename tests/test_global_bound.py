@@ -81,3 +81,46 @@ def test_online_bounds_cover_optimum(seed, k):
     assert F[-1] <= opt * (1 + 1e-12) <= U * (1 + 1e-9) <= Uc * (1 + 1e-9) + 1e-15
     assert L <= F[-1] * (1 + 1e-9)
     assert F[-1] / opt >= 1 - 1 / np.e  # Nemhauser guarantee, sanity
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_tighten_topk_keeps_pick_and_meets_rule(seed):
+    """033: the tighten phase keeps the pick, keeps exact gains inside the intervals, and ends
+    with TopSum_k(h) - TopSum_k(l) <= rel * TopSum_k(l); off (k = 0) spends nothing."""
+    prob = small_problem(seed, kind="knn", tau=0.05)
+    g = dense_scores(prob)
+    base = select_adaptive(prob, CERT)
+    k, rel = 5, 0.01
+    tight = select_adaptive(prob, {**CERT, "tighten_topk": k, "tighten_rel": rel})
+    assert base.extra["tighten_matvecs"] == 0
+    assert tight.chosen == base.chosen == int(prob.candidates[np.argmax(g)])
+    lo, hi = np.asarray(tight.extra["lo"]), np.asarray(tight.extra["hi"])
+    assert (lo <= g * (1 + 1e-9) + 1e-15).all() and (g <= hi * (1 + 1e-9) + 1e-15).all()
+    s_lo = topk_sum(lo, k)
+    assert topk_sum(hi, k) - s_lo <= rel * s_lo * (1 + 1e-12)
+    assert topk_sum(hi, k) <= topk_sum(np.asarray(base.extra["hi"]), k)
+    assert tight.work["matvecs"] == base.work["matvecs"] + tight.extra["tighten_matvecs"]
+
+
+def test_tighten_to_zero_recovers_exact_ratio():
+    """Known answer (queue 72): with a vanishing tolerance the certified online bound and the
+    certified value both equal their exact counterparts, so the certified ratio = exact ratio."""
+    prob = small_problem(0, kind="grid", tau=0.2)
+    k = 3
+    cfg = {**CERT, "tighten_topk": prob.candidates.size, "tighten_rel": 1e-12}
+    F, V, L, top_g, top_h, p = [0.0], [0.0], 0.0, [], [], prob
+    for t in range(k + 1):
+        g = dense_scores(p)
+        sel = select_adaptive(p, cfg)
+        lo, hi = np.asarray(sel.extra["lo"]), np.asarray(sel.extra["hi"])
+        top_g.append(topk_sum(g, k))
+        top_h.append(topk_sum(hi, k))
+        b = int(np.argmax(g))
+        if t < k:
+            F.append(F[-1] + g[b])
+            V.append(V[-1] + hi[b])
+            L += lo[b]
+            p = p.observe(int(p.candidates[b]))
+    U, _ = online_upper(np.array(F), np.array(top_g))
+    Uc, _ = online_upper(np.array(V), np.array(top_h))
+    assert np.isclose(L / Uc, F[-1] / U, rtol=1e-6)

@@ -43,11 +43,13 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             select = make_selector(mcfg)
             g_chosen, lo_chosen, hi_chosen, mismatches = [], [], [], 0
             gains_exact, gains_hi = [], []  # per step t: (m_t,) arrays over the remaining pool
-            wall_cert = 0.0
+            wall_cert, mv_cert, mv_tight = 0.0, 0, 0
             for _ in range(k_max + 1):
                 _, g = select_direct(prob, cfg["direct"])  # (m_t,) exact gains
                 sel = select(prob, mcfg)
                 wall_cert += sel.wall_seconds
+                mv_cert += int(sel.work["matvecs"])
+                mv_tight += int(sel.extra.get("tighten_matvecs", 0))  # 033 tighten phase
                 gains_exact.append(g)
                 gains_hi.append(np.asarray(sel.extra["hi"]))
                 b = int(np.argmax(g))
@@ -73,6 +75,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                     "ratio_U0_exact": float(F[-1] / top_g[0]),  # prefix t = 0 only
                     "ratio_Uk_exact": float(F[-1] / (F[-1] + top_g[-1])),  # prefix t = k only
                     "pick_mismatches": mismatches, "wall_cert_seconds": wall_cert,
+                    "matvecs_cert": mv_cert, "matvecs_tighten": mv_tight,  # all k_max + 1 steps
                 }  # fmt: skip
                 append_jsonl(metrics, row)
             elapsed = time.perf_counter() - t_start
