@@ -5,6 +5,10 @@ on which the greedy path is unchanged, fraction with width >= `threshold`, media
 width (each step alone), median relative top-2 gap at the binding steps, and the brute-force
 grid checks (all inside-grid paths nominal; grid share with the nominal path).
 Writes priority_summary.{json,md} into `out_dir` (default: the run dir).
+If the records carry `value_loss_grid` (priority_audit value_regret, 039), also
+value_summary.{json,md}
+(max value loss of the alpha0 design over a in [mid_lo, mid_hi] and over [0, 1], loss at a = 0 / 1)
+and value_loss.pdf (median loss vs a with min-max band, one panel per state, one line per budget).
 """
 
 from __future__ import annotations
@@ -42,6 +46,64 @@ def summarize(recs: list[dict[str, Any]], threshold: float) -> list[dict[str, An
     return rows
 
 
+def summarize_values(
+    recs: list[dict[str, Any]], mid: tuple[float, float]
+) -> tuple[np.ndarray, list[dict[str, Any]], dict[tuple[int, float, int], np.ndarray]]:
+    """Value-loss statistics per (obs, tau, budget); also the (seeds, grid) loss arrays."""
+    grid = np.linspace(0.0, 1.0, len(recs[0]["value_loss_grid"]))  # (g,)
+    inner = (grid >= mid[0] - 1e-12) & (grid <= mid[1] + 1e-12)
+    rows, curves = [], {}
+    for key in sorted({_key(r) for r in recs}):
+        L = np.array([r["value_loss_grid"] for r in recs if _key(r) == key])  # (seeds, g)
+        curves[key] = L
+        m_in, m_all = L[:, inner].max(axis=1), L.max(axis=1)
+        rows.append({
+            "n_observed": key[0], "tau": key[1], "budget": key[2], "n_seeds": len(L),
+            "max_loss_mid_median": float(np.median(m_in)), "max_loss_mid_max": float(m_in.max()),
+            "max_loss_all_median": float(np.median(m_all)), "max_loss_all_max": float(m_all.max()),
+            "loss_a0_median": float(np.median(L[:, 0])),
+            "loss_a1_median": float(np.median(L[:, -1])),
+            "min_loss": float(L.min()),
+        })  # fmt: skip
+    return grid, rows, curves
+
+
+def _write_values(recs: list[dict[str, Any]], mid: tuple[float, float], out: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    grid, rows, curves = summarize_values(recs, mid)
+    write_json(out / "value_summary.json", {"mid": list(mid), "rows": rows})
+    lines = [f"| obs | tau | k | seeds | max loss a in [{mid[0]}, {mid[1]}] med (max) | "
+             "max loss a in [0, 1] med (max) | loss a=0 med | loss a=1 med | min loss |",
+             "|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+    for r in rows:
+        lines.append(
+            f"| {r['n_observed']} | {r['tau']} | {r['budget']} | {r['n_seeds']} | "
+            f"{r['max_loss_mid_median']:.3f} ({r['max_loss_mid_max']:.3f}) | "
+            f"{r['max_loss_all_median']:.3f} ({r['max_loss_all_max']:.3f}) | "
+            f"{r['loss_a0_median']:.3f} | {r['loss_a1_median']:.3f} | {r['min_loss']:.4f} |"
+        )
+    (out / "value_summary.md").write_text("\n".join(lines) + "\n")
+    states = sorted({k[:2] for k in curves})
+    fig, axes = plt.subplots(1, len(states), figsize=(3.2 * len(states), 2.8), sharey=True)
+    for ax, st in zip(np.atleast_1d(axes), states, strict=True):
+        for key in sorted(k for k in curves if k[:2] == st):
+            L = curves[key]  # (seeds, g)
+            (ln,) = ax.plot(grid, np.median(L, axis=0), label=f"k={key[2]}")
+            ax.fill_between(grid, L.min(axis=0), L.max(axis=0), color=ln.get_color(), alpha=0.2)
+        ax.axvspan(*mid, color="0.9", zorder=0)
+        ax.set_title(f"obs {st[0]}, tau {st[1]}", fontsize=9)
+        ax.set_xlabel("priority a (north weight)")
+    np.atleast_1d(axes)[0].set_ylabel("value loss of a=0.5 design")
+    np.atleast_1d(axes)[0].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(out / "value_loss.pdf")
+    plt.close(fig)
+
+
 def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
     run_dir = Path(cfg["run_dir"])
     thr = float(cfg.get("threshold", 0.2))
@@ -60,3 +122,7 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
             f"{r['bind_gap_median']:.1e} | {r['grid_inside_ok']} | {r['grid_share_median']:.3f} |"
         )
     (out / "priority_summary.md").write_text("\n".join(lines) + "\n")
+    recs = load_records(run_dir)
+    if recs and "value_loss_grid" in recs[0]:
+        mid = tuple(float(x) for x in cfg.get("value_mid", [0.25, 0.75]))
+        _write_values(recs, mid, out)
