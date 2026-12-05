@@ -1,0 +1,8 @@
+# 036: paired wall_seconds ratio rec_rr_amg_frz / rec_rr_amg, summed over the greedy batch (steps [1, 2, 3, 4, 5, 6, 7, 8, 9]).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/frozen-amg/20261205/refine_side32_tau0.1_p64_k10, results/frozen-amg/20261205/refine_side32_tau1.0_p64_k10, results/frozen-amg/20261205/refine_side48_tau0.1_p64_k10, results/frozen-amg/20261205/refine_side48_tau1.0_p64_k10, results/frozen-amg/20261205/refine_side64_tau0.1_p64_k10, results/frozen-amg/20261205/refine_side64_tau1.0_p64_k10]
+method_a: rec_rr_amg_frz
+method_b: rec_rr_amg
+metric: wall_seconds
+sum_steps: true
+steps: [1, 2, 3, 4, 5, 6, 7, 8, 9]

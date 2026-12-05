@@ -1,0 +1,8 @@
+# 036: paired wall_seconds ratio rec_rr_hyb / woodbury_nd, summed over the greedy batch (steps null).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/frozen-amg/20261205/refine_side32_tau0.1_p64_k10, results/frozen-amg/20261205/refine_side32_tau1.0_p64_k10, results/frozen-amg/20261205/refine_side48_tau0.1_p64_k10, results/frozen-amg/20261205/refine_side48_tau1.0_p64_k10, results/frozen-amg/20261205/refine_side64_tau0.1_p64_k10, results/frozen-amg/20261205/refine_side64_tau1.0_p64_k10]
+method_a: rec_rr_hyb
+method_b: woodbury_nd
+metric: wall_seconds
+sum_steps: true
+steps: null
