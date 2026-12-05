@@ -9,6 +9,10 @@ relative top-2 gap at the binding step.
 `check_grid` > 0: rerun the greedy path at that many alpha values in [0, 1] and record whether
 every alpha strictly inside [lo, hi] gives the nominal path and every alpha outside does not
 (formula check; a path can coincide again far outside, which is reported, not an error).
+`value_regret` true (needs check_grid): also the value loss of the alpha0 design at every grid
+alpha, 1 - F_a(S_alpha0) / F_a(S_a), where F_a(S) = a F1(S) + (1 - a) F2(S) is affine in a for a
+fixed set (W(a) is linear in a) and F_g(S) is the sum of the path's per-step group gains (038/094).
+Negative values mean the alpha0 design beats greedy at a (greedy is not optimal).
 """
 
 from __future__ import annotations
@@ -43,6 +47,23 @@ def greedy_path(
     return picks, states
 
 
+def path_values(
+    picks: list[int], states: list[tuple[np.ndarray, np.ndarray, np.ndarray]], k: int
+) -> tuple[float, float]:
+    """(F1, F2) of the first k picks: sums of the chosen candidates' group gains at pick time."""
+    f1 = f2 = 0.0
+    for b, (cand, g1, g2) in zip(picks[:k], states[:k], strict=True):
+        j = int(np.flatnonzero(cand == b)[0])
+        f1, f2 = f1 + float(g1[j]), f2 + float(g2[j])
+    return f1, f2
+
+
+def value_loss(f0: tuple[float, float], fa: tuple[float, float], a: float) -> float:
+    """1 - F_a(S0) / F_a(S_a) for group values f0 = (F1, F2) of S0 and fa of S_a."""
+    v0, va = a * f0[0] + (1 - a) * f0[1], a * fa[0] + (1 - a) * fa[1]
+    return 1.0 - v0 / va
+
+
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
     shard = cfg["output"].get("shard")
     metrics = run_dir / (f"metrics_{shard}.jsonl" if shard else "metrics.jsonl")
@@ -52,6 +73,9 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
     alpha0 = float(cfg.get("alpha0", 0.5))
     axis = int(cfg.get("split_axis", 1))
     n_grid = int(cfg.get("check_grid", 0))
+    regret = bool(cfg.get("value_regret", False))
+    if regret and n_grid < 2:
+        raise ValueError("value_regret needs check_grid >= 2")
     t_start = time.perf_counter()
     for pi, point in enumerate(sweep_points(cfg)):
         for seed in seeds:
@@ -74,7 +98,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                 lo, hi, _, _ = stability_interval(g1, g2, jb, alpha0)
                 steps.append((lo, hi, float((top2[1] - top2[0]) / top2[1])))
             grid = np.linspace(0.0, 1.0, n_grid) if n_grid > 0 else np.array([])
-            grid_paths = [greedy_path(C0, pool, T1, T2, s2, float(a), K)[0] for a in grid]
+            grid_runs = [greedy_path(C0, pool, T1, T2, s2, float(a), K) for a in grid]
+            grid_paths = [p for p, _ in grid_runs]
             base = {"point": pi, **point["params"], "seed": seed, "n": prob.n,
                     "pool": int(pool.size), "n_t1": int(T1.size), "n_t2": int(T2.size),
                     "alpha0": alpha0}  # fmt: skip
@@ -97,6 +122,13 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                     outside = (grid < lo) | (grid > hi)
                     row["grid_outside_same"] = int(same[outside].sum())
                     row["grid_width_same"] = float(same.mean())  # fraction of grid with same path
+                if regret:
+                    f0 = path_values(picks, states, k)
+                    row["F0"] = list(f0)
+                    row["value_loss_grid"] = [
+                        value_loss(f0, path_values(p, st, k), float(a))
+                        for a, (p, st) in zip(grid, grid_runs, strict=True)
+                    ]  # fmt: skip
                 rows.append(row)
             for row in rows:  # one block per (point, seed): a crash reruns the whole point
                 append_jsonl(metrics, row)

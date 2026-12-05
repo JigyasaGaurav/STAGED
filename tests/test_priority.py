@@ -5,8 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from src.acquisition.failure import observe_cov
 from src.acquisition.priority import group_gains, stability_interval
-from src.experiments.priority import greedy_path
+from src.experiments.priority import greedy_path, path_values, value_loss
 
 
 def test_known_answer_two_nodes():
@@ -46,3 +47,24 @@ def test_path_interval_matches_brute_force(seed):
         assert greedy_path(C0, pool, T1, T2, s2, lo - eps, K)[0] != picks
     if hi < 1 - eps:
         assert greedy_path(C0, pool, T1, T2, s2, hi + eps, K)[0] != picks
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_path_values_equal_trace_reduction_and_loss_vanishes_at_alpha0(seed):
+    """F_g(S) = (tr C0[T_g, T_g] - tr C_S[T_g, T_g]) / |T_g|; F_a affine in a; loss 0 at alpha0."""
+    rng = np.random.default_rng(seed)
+    n = 30
+    B = rng.standard_normal((n, n))
+    C0 = B @ B.T / n + 0.5 * np.eye(n)  # (n, n) SPD covariance
+    pool, T1, T2, s2, K = np.arange(n), np.arange(0, 15), np.arange(15, n), 0.5, 5
+    picks, states = greedy_path(C0, pool, T1, T2, s2, 0.5, K)
+    C = C0.copy()
+    for b in picks:
+        observe_cov(C, b, s2)
+    f = path_values(picks, states, K)
+    for g, T in zip(f, (T1, T2), strict=True):
+        assert g == pytest.approx((np.trace(C0[np.ix_(T, T)]) - np.trace(C[np.ix_(T, T)])) / T.size)
+    assert value_loss(f, f, 0.3) == 0.0
+    # At a = 1 only group 1 counts: one greedy step for group 1 alone is at least as good.
+    p1, st1 = greedy_path(C0, pool, T1, T2, s2, 1.0, 1)
+    assert value_loss(path_values(picks, states, 1), path_values(p1, st1, 1), 1.0) >= 0.0
