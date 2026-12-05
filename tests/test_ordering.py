@@ -124,7 +124,7 @@ def test_torus_nd_solves_exactly_and_beats_naive_nd() -> None:
 
 
 def test_spectral_nd_separator_splits_graph_and_solves_exactly() -> None:
-    from src.solvers.ordering import fiedler_vector, spectral_nested_dissection
+    from src.solvers.ordering import fiedler_vectors, spectral_nested_dissection
 
     A, _ = _torus_A(8, 3)
     p = spectral_nested_dissection(A, leaf=8)
@@ -132,7 +132,7 @@ def test_spectral_nd_separator_splits_graph_and_solves_exactly() -> None:
     # Fiedler vector of a path is monotone: the median split is the middle of the path
     n = 9
     P = sp.diags([np.ones(n - 1), np.ones(n - 1)], [-1, 1]).tocsr()
-    f = fiedler_vector(P)
+    f = fiedler_vectors(P)[:, 0]
     assert np.all(np.diff(f) > 0) or np.all(np.diff(f) < 0)
     fac = factorize(A, "ND_SPECTRAL", nd_leaf=8)
     cols = np.array([1, 100, A.shape[0] - 1])
@@ -148,4 +148,43 @@ def test_spectral_nd_beats_naive_nd_on_torus_and_sparse_path_runs() -> None:
     sp_nd = factorize(A, "ND_SPECTRAL", nd_leaf=8)
     assert sp_nd.chol_nnz < factorize(A, "ND_GRID", c).chol_nnz
     p = spectral_nested_dissection(A, leaf=200, dense_max=0)
+    assert np.array_equal(np.sort(p), np.arange(A.shape[0]))
+
+
+def test_fiedler_solvers_agree_on_path_and_return_lowest_pairs() -> None:
+    from src.solvers.ordering import fiedler_vectors
+
+    # Path P_n: Laplacian eigenvalues 2 - 2 cos(pi j / n); eigenvectors cos(pi j (i + 1/2) / n).
+    n = 400
+    P = sp.diags([np.ones(n - 1), np.ones(n - 1)], [-1, 1]).tocsr()
+    i = np.arange(n)
+    for solver in ("shift_invert", "lobpcg_amg"):
+        V = fiedler_vectors(P, n_vec=2, dense_max=0, eig_solver=solver)  # (n, 2)
+        for j in (1, 2):
+            u = np.cos(np.pi * j * (i + 0.5) / n)
+            u /= np.linalg.norm(u)
+            assert abs(abs(V[:, j - 1] @ u) - 1.0) < 1e-5, (solver, j)
+    D = fiedler_vectors(P, n_vec=2, dense_max=n)
+    assert abs(abs(D[:, 0] @ V[:, 0]) - 1.0) < 1e-8
+
+
+def test_spectral_candidates_find_plane_separator_on_cube() -> None:
+    from src.solvers.ordering import _median_split, fiedler_vectors
+
+    # 3D cube side 6: the Fiedler value has multiplicity 3 (one cosine per axis); trying all three
+    # vectors of the eigenspace must give a separator no larger than one plane (36 nodes), and the
+    # best candidate is never worse than the first.
+    A, _ = _A(6, 3)
+    G = sp.csr_matrix(A)
+    G.setdiag(0.0)
+    G.eliminate_zeros()
+    V = fiedler_vectors(G, n_vec=3)
+    seps = [_median_split(G, V[:, j])[1].size for j in range(3)]
+    assert min(seps) <= 36 and min(seps) <= seps[0]
+    p = factorize(
+        A,
+        "ND_SPECTRAL",
+        nd_leaf=8,
+        nd_spectral={"n_candidates": 3, "dense_max": 50, "eig_solver": "lobpcg_amg"},
+    ).perm
     assert np.array_equal(np.sort(p), np.arange(A.shape[0]))

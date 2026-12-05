@@ -81,7 +81,11 @@ def cholesky_flop_counts(L: sp.spmatrix) -> tuple[float, float, int]:
 
 
 def factorize(
-    A: sp.csr_matrix, ordering: str, coords: np.ndarray | None = None, nd_leaf: int = 2
+    A: sp.csr_matrix,
+    ordering: str,
+    coords: np.ndarray | None = None,
+    nd_leaf: int = 2,
+    nd_spectral: dict | None = None,
 ) -> DirectFactor:
     """Factor A with SuperLU. ordering in {NATURAL, MMD_AT_PLUS_A, COLAMD, MMD_ATA, ND_GRID,
     ND_TORUS, ND_SPECTRAL}.
@@ -91,7 +95,8 @@ def factorize(
     needs coords) permutes A by geometric nested dissection and factors with NATURAL order;
     the ordering time is included in setup_seconds. ND_TORUS is the same with periodic-aware
     separators (two planes per wrapping axis), for torus graphs. ND_SPECTRAL orders by recursive
-    Fiedler bisection of the graph of A (no coordinates; nd_leaf = leaf size).
+    Fiedler bisection of the graph of A (no coordinates; nd_leaf = leaf size; nd_spectral =
+    extra keyword options of spectral_nested_dissection: dense_max, n_candidates, eig_solver).
     """
     t0 = time.perf_counter()
     perm = None
@@ -105,7 +110,7 @@ def factorize(
     elif ordering == "ND_SPECTRAL":
         from src.solvers.ordering import spectral_nested_dissection
 
-        perm = spectral_nested_dissection(A, nd_leaf)
+        perm = spectral_nested_dissection(A, nd_leaf, **(nd_spectral or {}))
     if perm is not None:
         A = A[perm][:, perm]
     lu = splu(
