@@ -1,0 +1,5 @@
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: probe_mn_obs30_tau0.1}
+problem:
+  gp: {tau: 0.1}

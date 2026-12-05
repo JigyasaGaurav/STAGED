@@ -1,0 +1,15 @@
+# 037 priority interval (queue 92): alpha range over which the exact greedy path is unchanged,
+# targets split north/south (projected y, axis 1) at the median, W(alpha) = alpha W_N + (1 - alpha) W_S.
+task: priority_audit
+seeds: [3407, 3408, 3409, 3410, 3411]
+budgets: [5, 10]
+alpha0: 0.5
+split_axis: 1
+check_grid: 101  # brute-force greedy paths at 101 alphas in [0, 1] (formula check + true same-path share)
+output: {root: results, idea: priority-interval, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, state: MN,
+          min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 30}
+  pool: {kind: all}
+  targets: {kind: all}
