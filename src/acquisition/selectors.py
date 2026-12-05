@@ -74,6 +74,7 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
         prob.coords,
         int(cfg.get("nd_leaf", 2)),
         cfg.get("nd_spectral"),  # optional dict: dense_max, n_candidates, eig_solver
+        cfg.get("nd_metis"),  # optional dict: seed, nseps, niter, ccorder
     )
     S = fac.solve_columns(prob.n, prob.candidates, int(cfg["batch"]))  # (n, m)
     g = exact_scores(S, prob.candidates, prob.targets, prob.sigma2)
@@ -92,6 +93,7 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
             "chol_nnz": fac.chol_nnz,
             "chol_factor_flops": fac.chol_factor_flops,
             "solves": int(prob.candidates.size),
+            **({"sep_by_depth": fac.sep_by_depth} if fac.sep_by_depth is not None else {}),
         },
     )
     return sel, g

@@ -188,3 +188,49 @@ def test_spectral_candidates_find_plane_separator_on_cube() -> None:
         nd_spectral={"n_candidates": 3, "dense_max": 50, "eig_solver": "lobpcg_amg"},
     ).perm
     assert np.array_equal(np.sort(p), np.arange(A.shape[0]))
+
+
+def test_metis_nd_puts_a_separator_last_and_solves_exactly() -> None:
+    from scipy.sparse.csgraph import connected_components
+
+    from src.solvers.ordering import metis_nested_dissection
+
+    A, c = _A(10, 3)
+    n = A.shape[0]
+    perm = metis_nested_dissection(A, seed=1)
+    assert np.array_equal(np.sort(perm), np.arange(n))
+    # Convention check: with perm = new -> old, the top separator is eliminated last, so some
+    # trailing block of perm (at most a 10 x 10 plane plus slack) disconnects the cube.
+    G = A.copy()
+    G.setdiag(0.0)
+    G.eliminate_zeros()
+    split = False
+    for s in range(1, 2 * 10 * 10):
+        keep = np.setdiff1d(np.arange(n), perm[-s:])
+        if connected_components(G[keep][:, keep], directed=False)[0] >= 2:
+            split = True
+            break
+    assert split
+    fac = factorize(A, "ND_METIS", nd_metis={"seed": 1})
+    cols = np.array([0, 7, n - 1])
+    X = fac.solve_columns(n, cols, batch=2)
+    assert np.allclose(X, np.linalg.inv(A.toarray())[:, cols], atol=1e-12)
+
+
+def test_metis_nd_beats_mmd_and_tracks_grid_nd_at_side20() -> None:
+    A, c = _A(20, 3, 0.1)
+    me = factorize(A, "ND_METIS", nd_metis={"seed": 0})
+    mmd, nd = factorize(A, "MMD_AT_PLUS_A"), factorize(A, "ND_GRID", c)
+    assert me.chol_factor_flops < mmd.chol_factor_flops
+    assert me.chol_factor_flops < 1.3 * nd.chol_factor_flops
+
+
+def test_spectral_log_records_every_split() -> None:
+    from src.solvers.ordering import spectral_nested_dissection
+
+    A, _ = _A(8, 3)
+    log: list = []
+    perm = spectral_nested_dissection(A, leaf=8, dense_max=600, log=log)
+    assert perm.size == A.shape[0] and log[0][:2] == (0, A.shape[0])
+    assert all(sep < size for _, size, sep in log)
+    assert log[0][2] <= 64  # top separator no larger than one 8 x 8 plane
