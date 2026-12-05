@@ -1,0 +1,9 @@
+# 041 range-robust design (queue 96): one design for the priority range [0.25, 0.75] (maximin greedy,
+# fixed-budget SATURATE, tuned-priority greedy) vs the alpha0 = 0.5 greedy design of 039, same MN problems.
+base: ../priority-interval/_base.yaml
+task: robust_audit
+budgets: [5, 10, 20]
+robust_range: [0.25, 0.75]
+bound_weights: 21     # mixture weights w for the loss floor (and the tuned-priority candidates)
+saturate_iters: 20    # bisection steps on the SATURATE cap
+output: {idea: range-robust, exp_name: CHANGE_ME}
