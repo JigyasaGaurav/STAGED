@@ -25,7 +25,17 @@ import numpy as np  # noqa: E402
 from src.analysis.summarize import load_records  # noqa: E402
 from src.utils.io import write_json  # noqa: E402
 
-FIELDS = ["chol_nnz", "chol_factor_flops", "factor_seconds"]
+FIELDS = ["chol_nnz", "chol_factor_flops", "factor_seconds", "direct_flops"]
+
+
+def _value(r: dict[str, Any], f: str) -> float:
+    """Record field; direct_flops is derived: Cholesky factor flops plus one forward and one
+    back solve per candidate (4 nnz(L) - 2n each, as in cholesky_flop_counts), i.e. the direct
+    cost of the report's cost table."""
+    if f == "direct_flops":
+        solve = 4.0 * float(r["chol_nnz"]) - 2.0 * float(r["n"])
+        return float(r["chol_factor_flops"]) + float(r["solves"]) * solve
+    return float(r[f])
 
 
 def _mean_std(v: list[float]) -> list[float]:
@@ -54,11 +64,11 @@ def collect_dir(records: list[dict[str, Any]], refs: list[str]) -> dict[str, Any
         for m, r in meths.items():
             acc[f"{m}.best"].append(float(r["is_best"]))
             for f in FIELDS:
-                acc[f"{m}.{f}"].append(float(r[f]))
+                acc[f"{m}.{f}"].append(_value(r, f))
             for ref in refs:
                 if ref in meths and ref != m:
                     for f in FIELDS:
-                        acc[f"{m}/{ref}.{f}"].append(float(r[f]) / float(meths[ref][f]))
+                        acc[f"{m}/{ref}.{f}"].append(_value(r, f) / _value(meths[ref], f))
     out: dict[str, Any] = {k: _mean_std(v) for k, v in acc.items()}
     out["n_seeds"] = len(by_seed)
     out["n"] = int(records[0]["n"])
@@ -72,7 +82,10 @@ def to_markdown(rows: list[dict[str, Any]], methods: list[str], refs: list[str])
     head = "| dim | side | n | q | seeds | " + " | ".join(f"nnz(L) {m}" for m in methods)
     head += " | " + " | ".join(f"nnz {m}/{ref}" for m, ref in ratio_cols)
     head += " | " + " | ".join(f"flops {m}/{ref}" for m, ref in ratio_cols)
-    head += " | " + " | ".join(f"factor time {m}/{ref}" for m, ref in ratio_cols) + " | all exact |"
+    head += " | " + " | ".join(f"factor time {m}/{ref}" for m, ref in ratio_cols)
+    head += (
+        " | " + " | ".join(f"direct flops {m}/{ref}" for m, ref in ratio_cols) + " | all exact |"
+    )
     ncol = head.count("|") - 1
     lines = [head, "|" + "---|" * ncol]
     for s in rows:
