@@ -1,0 +1,5 @@
+# uv run python main.py --config configs/analysis/realized_summary.yaml run_dir=results/realized-benefit/<date>/<exp>
+# Realized-benefit summary (040).
+task: realized_summary
+run_dir: ???
+out_dir: null
