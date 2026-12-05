@@ -157,3 +157,72 @@ def test_nd_grid_rejects_non_grid_coords():
     prob = small_problem(1, "knn")
     with pytest.raises(ValueError):
         WoodburyDirect()(prob, {"name": "w", "ordering": "ND_GRID", "batch": 64})
+
+
+AMG_FROZEN = {"kind": "amg", "max_coarse": 10, "freeze": True}
+
+
+def test_frozen_amg_builds_once_and_tracks_exact_winner():
+    prob = small_problem(11, "grid", tau=0.1)
+    rec, uni = RecycledAdaptive(), RecycledUniform()
+    rcfg = {**ADAPT, "winner_tol": 1e-10, "precond": AMG_FROZEN}
+    ucfg = {"name": "u", "tol": 1e-10, "max_iters": 2000, "chunk": 2, "winner_tol": 1e-10,
+            "precond": AMG_FROZEN}  # fmt: skip
+    for step in range(5):
+        best = int(prob.candidates[np.argmax(dense_scores(prob))])
+        s = rec(prob, rcfg)
+        assert s.status == "certified" and s.chosen == best, step
+        assert s.extra["precond_built"] == (step == 0)
+        su = uni(prob, ucfg)
+        assert su.chosen == best and su.extra["precond_built"] == (step == 0)
+        prob = prob.observe(best)
+    assert rec.rec.M_frozen is rec.rec.M_last
+
+
+def test_frozen_preconditioner_rebuilds_when_observed_set_shrinks():
+    prob = small_problem(12, "grid", tau=0.1)
+    rec = RecycledAdaptive()
+    rcfg = {**ADAPT, "winner_tol": 1e-10, "precond": AMG_FROZEN}
+    later = prob.observe(int(prob.candidates[0]))
+    assert rec(later, rcfg).extra["precond_built"]
+    # prob lacks later's newest observation, so A_0 <= A_t fails: must rebuild.
+    assert rec(prob, rcfg).extra["precond_built"]
+
+
+@pytest.mark.parametrize("which", ["exact", "jacobi"])
+def test_frozen_preconditioner_spectrum_bound(which):
+    """spec(M^-1 A_t) within [lam_min(M^-1 A_0), (1 + theta_t) lam_max(M^-1 A_0)],
+    theta_t = sigma^-2 lam_max(U^T A_0^-1 U) (recycling module docstring)."""
+    prob = small_problem(13, "grid", tau=0.1)
+    A0 = prob.A.toarray()
+    M = A0 if which == "exact" else np.diag(np.diag(A0))
+    picks = [int(c) for c in prob.candidates[:4]]
+    lam0 = np.linalg.eigvals(np.linalg.solve(M, A0)).real
+    t = prob
+    for b in picks:
+        t = t.observe(b)
+    At = t.A.toarray()
+    U = np.eye(prob.n)[:, picks]  # (n, k)
+    theta = np.linalg.eigvalsh(U.T @ np.linalg.solve(A0, U)).max() / prob.sigma2
+    lam = np.linalg.eigvals(np.linalg.solve(M, At)).real
+    assert lam.min() >= lam0.min() * (1 - 1e-10)
+    assert lam.max() <= (1 + theta) * lam0.max() * (1 + 1e-10)
+    np.testing.assert_allclose(At - A0, U @ U.T / prob.sigma2, atol=1e-12)
+    if which == "exact":  # M = A_0: the upper end is attained (rank-k update)
+        assert lam.max() == pytest.approx(1 + theta, rel=1e-8)
+
+
+def test_warm_preconditioner_switches_after_first_step():
+    prob = small_problem(14, "grid", tau=0.1)
+    rec = RecycledAdaptive()
+    pc = {"kind": "amg", "max_coarse": 10, "warm": {"kind": "jacobi"}}
+    rcfg = {**ADAPT, "winner_tol": 1e-10, "precond": pc}
+    for step in range(4):
+        best = int(prob.candidates[np.argmax(dense_scores(prob))])
+        s = rec(prob, rcfg)
+        assert s.status == "certified" and s.chosen == best, step
+        assert s.extra["precond_kind"] == ("amg" if step == 0 else "jacobi")
+        if step > 0:  # Jacobi applies are free in work_equiv: equals the matvec count
+            assert s.work["work_equiv"] == s.work["matvecs"]
+        prob = prob.observe(best)
+    assert rcfg["precond"]["kind"] == "amg"  # the caller's config is not mutated

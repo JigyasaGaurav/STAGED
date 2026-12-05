@@ -14,6 +14,17 @@ The winner's residual r_b pollutes every recycled residual, so column b is first
 on the OLD matrix to ||r_b|| <= winner_tol (work counted in the new step). Recycled columns
 whose residual norm exceeds 1 (worse than the zero start, ||e_i|| = 1) are reset to zero.
 
+Frozen preconditioner (method cfg `precond.freeze: true`): the preconditioner M built on the
+first step's matrix A_0 is reused at every later step instead of being rebuilt on A_t. Since
+A_t = A_0 + sigma^-2 U U^T (U: unit columns of the nodes picked since step 0),
+    A_0 <= A_t <= (1 + theta_t) A_0,   theta_t = sigma^-2 lam_max(U^T A_0^-1 U),
+so the spectrum of M^-1 A_t lies in [lam_min(M^-1 A_0), (1 + theta_t) lam_max(M^-1 A_0)]: the
+condition number grows by at most (1 + theta_t). The certificate never uses M (true residuals
+of A_t and lam_floor of A_t), so freezing changes cost only, never correctness.
+Warm preconditioner (`precond.warm: {kind: ...}`): every step after the first uses this
+preconditioner config instead (e.g. AMG for the cold first step, Jacobi once warm starts
+leave only the error the previous step could not see). Work is counted with the kind used.
+
 Methods (one instance per (sweep point, seed); call once per greedy step, in order):
 - recycled_adaptive: certified elimination warm-started from recycled iterates.
 - recycled_uniform:  uniform-tolerance PCG warm-started the same way (heuristic baseline).
@@ -39,7 +50,7 @@ from src.acquisition.selectors import (
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import BlockPCG, WorkCounter
-from src.solvers.preconditioners import build_preconditioner
+from src.solvers.preconditioners import Preconditioner, build_preconditioner
 
 
 def sm_recycle(
@@ -58,19 +69,26 @@ def sm_recycle(
 
 
 def refine_column(
-    A: Any, x: np.ndarray, r: np.ndarray, i: int, cfg: dict[str, Any], work: WorkCounter
+    A: Any,
+    x: np.ndarray,
+    r: np.ndarray,
+    i: int,
+    cfg: dict[str, Any],
+    work: WorkCounter,
+    M: Preconditioner | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """PCG on A x = e_i from (x, r) until the TRUE residual norm <= cfg winner_tol.
 
     Returns the refined (x, r), r recomputed as e_i - A x. tol <= 0 returns the input.
+    M: prebuilt preconditioner (None: build one on A).
     """
     tol, cap, chunk = float(cfg.get("winner_tol", 0.0)), int(cfg["max_iters"]), int(cfg["chunk"])
     if tol <= 0.0 or np.linalg.norm(r) <= tol:
         return x, r
     e = np.zeros((x.size, 1))
     e[i, 0] = 1.0
-    solver = BlockPCG(A, e, build_preconditioner(cfg["precond"], A), work,
-                      x[:, None], r[:, None])  # fmt: skip
+    M = build_preconditioner(cfg["precond"], A) if M is None else M
+    solver = BlockPCG(A, e, M, work, x[:, None], r[:, None])
     col = np.zeros(1, dtype=int)
     rt = r[:, None]
     while solver.iters[0] < cap and not solver.done[0]:
@@ -82,12 +100,49 @@ def refine_column(
 
 
 class Recycler:
-    """Holds the previous step's (problem, X, R) and maps them onto the next problem."""
+    """Holds the previous step's (problem, X, R, M) and maps them onto the next problem."""
 
     def __init__(self) -> None:
         self.prev: GraphGPProblem | None = None
         self.X: np.ndarray | None = None
         self.R: np.ndarray | None = None
+        self.M_last: Preconditioner | None = None  # M used at the previous step (on prev.A)
+        self.M_frozen: Preconditioner | None = None
+        self.frozen_obs: np.ndarray | None = None  # observed set of A_0 when M was frozen
+        self.frozen_n = -1
+
+    def step_cfg(self, cfg: dict[str, Any]) -> dict[str, Any]:
+        """The method config for this step: precond.warm replaces precond after the first step."""
+        warm = cfg["precond"].get("warm")
+        return cfg if warm is None or self.prev is None else {**cfg, "precond": dict(warm)}
+
+    def preconditioner(
+        self, prob: GraphGPProblem, cfg: dict[str, Any]
+    ) -> tuple[Preconditioner, dict[str, Any]]:
+        """M for this step and its setup cost. Call after warm_start (which uses M_last).
+
+        precond.freeze true: reuse the M built at the first step while the observed set only
+        grows (then A_0 <= A_t, module docstring); any other change rebuilds and re-freezes.
+        """
+        freeze = bool(cfg["precond"].get("freeze", False))
+        valid = (
+            freeze
+            and self.M_frozen is not None
+            and self.M_frozen.name == cfg["precond"]["kind"]
+            and self.frozen_n == prob.n
+            and np.isin(self.frozen_obs, prob.observed).all()
+        )
+        if valid:
+            M, built, sec = self.M_frozen, False, 0.0
+        else:
+            t = time.perf_counter()
+            M = build_preconditioner(cfg["precond"], prob.A)
+            built, sec = True, time.perf_counter() - t
+            if freeze:
+                self.M_frozen, self.frozen_obs, self.frozen_n = M, prob.observed.copy(), prob.n
+        self.M_last = M
+        return M, {"precond_built": built, "precond_setup_seconds": sec,
+                   "precond_kind": M.name}  # fmt: skip
 
     def store(self, prob: GraphGPProblem, X: np.ndarray, R: np.ndarray) -> None:
         self.prev, self.X, self.R = prob, X, R
@@ -113,7 +168,12 @@ class Recycler:
             return None, None, info
         jb = int(hit[0])
         X, R = self.X.copy(), self.R.copy()  # (n, m_old) each
-        X[:, jb], R[:, jb] = refine_column(old.A, X[:, jb], R[:, jb], b, cfg, work)
+        # Winner refinement on the OLD matrix with the M used there (built on old.A or frozen)
+        # if it is of this step's kind; otherwise build this step's kind on old.A.
+        M_old = self.M_last
+        if M_old is None or M_old.name != cfg["precond"]["kind"]:
+            M_old = None
+        X[:, jb], R[:, jb] = refine_column(old.A, X[:, jb], R[:, jb], b, cfg, work, M_old)
         den = prob.sigma2 + X[b, jb]
         # Exact sigma^2 + (s_b)_b >= sigma^2 + 1/A_bb; a warm value below this fraction of it
         # means the winner column is too inaccurate for gamma to be trusted: start cold.
@@ -151,8 +211,11 @@ class RecycledAdaptive:
     def __call__(self, prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         t0 = time.perf_counter()
         work = WorkCounter()
+        cfg = self.rec.step_cfg(cfg)
         X0, R0, info = self.rec.warm_start(prob, cfg, work)
-        el = eliminate(prob, cfg, work, X0, R0)
+        M, pinfo = self.rec.preconditioner(prob, cfg)
+        info.update(pinfo)
+        el = eliminate(prob, cfg, work, X0, R0, M)
         self.rec.store(prob, el.X, el.R)
         info["n_iterated"] = int((el.iters > 0).sum())
         return adaptive_selection(prob, cfg, el, work, t0, info)
@@ -167,8 +230,11 @@ class RecycledUniform:
     def __call__(self, prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         t0 = time.perf_counter()
         work = WorkCounter()
+        cfg = self.rec.step_cfg(cfg)
         X0, R0, info = self.rec.warm_start(prob, cfg, work)
-        X, R, capped, iters, state_bytes = uniform_solve(prob, cfg, work, X0, R0)
+        M, pinfo = self.rec.preconditioner(prob, cfg)
+        info.update(pinfo)
+        X, R, capped, iters, state_bytes = uniform_solve(prob, cfg, work, X0, R0, M)
         self.rec.store(prob, X, R)
         g = point_scores(X, prob.candidates, prob.targets, prob.sigma2)
         return Selection(
