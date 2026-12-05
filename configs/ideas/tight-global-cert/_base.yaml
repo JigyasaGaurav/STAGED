@@ -1,0 +1,7 @@
+# 033 tight-global-cert (subtree E/A, queue 72, from 031): after each certified pick, keep stepping
+# the candidates in the current top-k of the upper bounds until TopSum_k(h) - TopSum_k(l) <= rel * TopSum_k(l),
+# so the certified online bound L_k / min_t [V_t + TopSum_k h(S_t)] approaches the exact one.
+# Hypotheses fixed before the run: resources/docs/agents/033_20261205_tight-global-cert.md.
+base: ../global-certificate/_base.yaml
+output: {idea: tight-global-cert}
+certified: {tighten_topk: 20, tighten_rel: 0.01}

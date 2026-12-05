@@ -4,3 +4,4 @@ task: global_summary
 run_dirs: ???
 threshold: 0.9
 out_dir: null
+baseline_dirs: []  # 033: paired dirs without tightening, same order as run_dirs
