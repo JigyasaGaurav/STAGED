@@ -1,0 +1,6 @@
+# 039 value robustness (queue 94): value loss 1 - F_a(S_0.5) / F_a(S_a) of the alpha0 = 0.5 greedy design at
+# 101 priorities a in [0, 1], same MN station problems as 037 (north/south split, W(a) = a W_N + (1 - a) W_S).
+base: ../priority-interval/_base.yaml
+budgets: [5, 10, 20]
+value_regret: true
+output: {idea: value-robustness, exp_name: CHANGE_ME}

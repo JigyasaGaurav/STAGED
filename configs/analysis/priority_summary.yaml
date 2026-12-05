@@ -4,3 +4,4 @@ task: priority_summary
 run_dir: ???
 threshold: 0.2  # H: path interval width
 out_dir: null
+value_mid: [0.25, 0.75]  # 039 H: max value loss of the alpha0 design over this priority range
