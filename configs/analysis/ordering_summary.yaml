@@ -4,3 +4,5 @@ task: ordering_summary
 run_dirs: ???
 references: [direct_mmd, direct_ndgrid]
 out_dir: null
+# plot x axis: q (rewire fraction, 029) or n (grid size, 035)
+x_axis: q
