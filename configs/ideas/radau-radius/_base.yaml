@@ -1,0 +1,26 @@
+# 030 radau-radius (queue 65, subtree S): Gauss-Radau error radius for warm iterates. k Lanczos
+# steps on each warm residual bound ||e||^2 = r^T A^{-2} r and r^T A^{-1} r from above (prescribed
+# node lam_floor); the warm intervals then seed the certified elimination. Same 024/028 states.
+# Hypotheses fixed before the main run: resources/docs/agents/030_20261204_radau-radius.md.
+base: ../patch-solves/_base.yaml
+output: {idea: radau-radius, exp_name: CHANGE_ME}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6, type: patch_adaptive, patch_radius: 6, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6_k10, type: patch_adaptive, patch_radius: 6, radau: {k: 10}, chunk: 4, max_iters: 20000,
+     eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_lc_L1, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_cl_L1, type: two_level_patch, patch_radius: 6, order: cl, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_lc_L1_k5, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 5}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}
+  - {name: tl_lc_L1_k10, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 10}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}
+  - {name: tl_lc_L1_k20, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 20}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}

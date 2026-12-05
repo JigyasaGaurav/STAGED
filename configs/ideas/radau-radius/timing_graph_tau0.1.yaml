@@ -1,0 +1,19 @@
+# 030 timing repeat: sweep-2 walls were noisy (patch setup 0.86-3.2 s for equal work on a loaded node),
+# so rerun only the key methods with 5 jobs in parallel; the Radau variant runs first and last
+# (k5 and k5_rep) to expose order effects.
+base: _base_checks.yaml
+output: {exp_name: timing_graph_tau0.1_side32_p256}
+problem:
+  graph: {h_power: 0.0}
+  gp: {tau: 0.1}
+methods:
+  - {name: tl_lc_L1_k5, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 5}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}
+  - {name: tl_lc_L1, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_cl_L1, type: two_level_patch, patch_radius: 6, order: cl, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_lc_L1_k5_rep, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 5}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}

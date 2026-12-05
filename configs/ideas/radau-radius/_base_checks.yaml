@@ -1,0 +1,27 @@
+# 030 sweep 2: faster Lanczos kernel (in-place recurrence) and the Gauss-Radau radius also at PCG
+# checks of the surviving columns (radau.every = every n-th elimination round). Sweep 1 showed that
+# warm-only Radau retires 95-99% before PCG but the few survivors still pay full residual-radius PCG.
+base: ../patch-solves/_base.yaml
+output: {idea: radau-radius, exp_name: CHANGE_ME}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: adaptive_rr_k10_e4, type: adaptive, radau: {k: 10, every: 4}, chunk: 4, max_iters: 20000,
+     eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6, type: patch_adaptive, patch_radius: 6, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r6_k5_e2, type: patch_adaptive, patch_radius: 6, radau: {k: 5, every: 2}, chunk: 4,
+     max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_lc_L1, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_cl_L1, type: two_level_patch, patch_radius: 6, order: cl, coarse: {kind: sa, levels: 1},
+     chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: tl_lc_L1_k5, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 5}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}
+  - {name: tl_lc_L1_k5_e2, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 5, every: 2}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}
+  - {name: tl_lc_L1_k10_e4, type: two_level_patch, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 10, every: 4}, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic,
+     precond: {kind: jacobi}}

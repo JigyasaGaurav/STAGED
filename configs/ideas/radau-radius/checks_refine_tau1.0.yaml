@@ -1,0 +1,5 @@
+base: _base_checks.yaml
+output: {exp_name: checks_refine_tau1.0_side32_p256}
+problem:
+  graph: {h_power: 2.0}
+  gp: {tau: 1.0}

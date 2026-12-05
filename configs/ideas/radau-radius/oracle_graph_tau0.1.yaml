@@ -1,0 +1,10 @@
+# 030: 5-seed oracle audit of the Gauss-Radau radius (chi_radau = radius / exact error) on graph tau 0.1.
+base: ../patch-solves/graph_tau0.1.yaml
+output: {idea: radau-radius, exp_name: oracle_graph_tau0.1_side32_p256}
+methods:
+  - {name: oracle_lc_L1_k5, type: patch_oracle, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 5}, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: oracle_lc_L1_k10, type: patch_oracle, patch_radius: 6, order: lc, coarse: {kind: sa, levels: 1},
+     radau: {k: 10}, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: oracle_r6_k10, type: patch_oracle, patch_radius: 6, radau: {k: 10}, ordering: ND_GRID,
+     batch: 256, nd_leaf: 2}

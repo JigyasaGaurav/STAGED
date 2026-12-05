@@ -1,0 +1,6 @@
+# Control: on refined grids even an exact radius retires 0% (028 oracle), so Radau can only add cost.
+base: _base.yaml
+output: {exp_name: refine_tau1.0_side32_p256}
+problem:
+  graph: {h_power: 2.0}
+  gp: {tau: 1.0}
