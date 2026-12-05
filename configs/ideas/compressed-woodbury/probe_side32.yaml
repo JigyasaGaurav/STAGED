@@ -1,0 +1,4 @@
+# one-seed timing/sanity probe
+base: side32_p256.yaml
+output: {exp_name: probe_side32_tau1.0_p256_k32}
+seeds: [3407]
