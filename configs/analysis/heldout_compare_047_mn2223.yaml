@@ -1,0 +1,12 @@
+# 047 heldout-robustness: panel MN fit 2022 / test 2023. Hypotheses (checkpoint 2026-12-06, before runs):
+# tau ML: H1 greedy/random k10 mean <= 0.92; H2 reduction emp/pred within 2x in >= 4/5 splits.
+task: heldout_compare
+cal_band: [0.8, 1.25]
+red_factor: 2.0
+h_ratio: 0.92
+reference: plain tau1 (043)
+out_dir: results/heldout-robustness/20261206/mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20
+runs:
+  - {label: plain tau1 (043), run_dir: results/heldout-robustness/20261206/mn2223_MN_fit2022_test2023_plain_tau1-0.1_k5-10_r20, tau: 1.0}
+  - {label: plain tau0.1 (043), run_dir: results/heldout-robustness/20261206/mn2223_MN_fit2022_test2023_plain_tau1-0.1_k5-10_r20, tau: 0.1}
+  - {label: tau ML, run_dir: results/heldout-robustness/20261206/mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20, tau: 0.1}
