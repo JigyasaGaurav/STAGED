@@ -92,7 +92,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
             gm, lo, hi = geo_mean_ci(ratios, n_boot, rng)
             rows.append({
                 **dict(zip(group_keys, key, strict=True)), "n": len(items),
-                "geo_mean_ratio": gm, "ci95": [lo, hi],
+                "geo_mean_ratio": gm, "ci95": [lo, hi], "median_ratio": float(np.median(ratios)),
                 "a_certified": float(np.mean([x[1]["status"] == "certified" for x in items])),
                 "a_best": float(np.mean([x[1]["is_best"] for x in items])),
                 "b_best": float(np.mean([x[2]["is_best"] for x in items])),
@@ -110,6 +110,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
             "n",
             f"{metric} ratio {a}/{b} (geo-mean)",
             "95% CI",
+            "median",
             "a cert",
             "a best",
         ]
@@ -120,7 +121,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
                 "| "
                 + " | ".join(str(r[k]) for k in group_keys)
                 + f" | {r['n']} | {r['geo_mean_ratio']:.3f}"
-                + f" | [{r['ci95'][0]:.3f}, {r['ci95'][1]:.3f}]"
+                + f" | [{r['ci95'][0]:.3f}, {r['ci95'][1]:.3f}] | {r['median_ratio']:.3f}"
                 + f" | {r['a_certified']:.2f} | {r['a_best']:.2f} |"
             )
         lines.append(f"\nOverall: n={overall['n']}, geo-mean ratio {gm:.3f} [{lo:.3f}, {hi:.3f}]")
