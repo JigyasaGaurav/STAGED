@@ -1,0 +1,11 @@
+# Online polish rule vs fixed policies, per batch horizon (src/analysis/polish_horizon.py).
+# uv run python main.py --config configs/analysis/polish_horizon.yaml 'run_dirs=[results/...]'
+task: polish_horizon
+run_dirs: ???
+plain: rec_rr_hyb  # never polish
+fixed: rec_rr_hyb_p8  # always polish the cold step
+adaptive_prefix: rec_rr_hyb_ap  # + horizon K = method name of the online rule planned for K steps
+horizons: [10, 16, 24, 32]
+metrics: [wall_seconds, work_equiv]
+n_boot: 2000
+seed: 3407

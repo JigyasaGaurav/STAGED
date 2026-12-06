@@ -45,18 +45,26 @@ def _sweep_slopes(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _polish_horizon(cfg, run_dir):
+    from src.analysis.polish_horizon import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
     "sweep_slopes": _sweep_slopes,
+    "polish_horizon": _polish_horizon,
 }
 ANALYSIS_TASKS = {
     "summarize",
     "compare",
     "crossover",
     "sweep_slopes",
+    "polish_horizon",
 }  # read existing run dirs; never create one
 
 
