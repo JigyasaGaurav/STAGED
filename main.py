@@ -75,6 +75,12 @@ def _heldout_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _heldout_compare(cfg, run_dir):
+    from src.analysis.heldout_compare import run
+
+    run(cfg, run_dir)
+
+
 def _failure_summary(cfg, run_dir):
     from src.analysis.failure_summary import run
 
@@ -88,6 +94,7 @@ TASKS = {
     "realized_benefit": _realized_benefit,
     "heldout_temps": _heldout_temps,
     "heldout_summary": _heldout_summary,
+    "heldout_compare": _heldout_compare,
     "realized_summary": _realized_summary,
     "summarize": _summarize,
     "compare": _compare,
@@ -103,6 +110,7 @@ ANALYSIS_TASKS = {
     "failure_summary",
     "realized_summary",
     "heldout_summary",
+    "heldout_compare",
 }
 
 
