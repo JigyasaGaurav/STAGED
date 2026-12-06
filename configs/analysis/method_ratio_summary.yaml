@@ -1,0 +1,7 @@
+# uv run python main.py --config configs/analysis/method_ratio_summary.yaml run_dirs=[...]
+# Paired per-seed wall ratios of methods vs reference methods (053 support-graph).
+task: method_ratio_summary
+run_dirs: ???
+methods: [cert_support, cert_support_lump, cert_jacobi, cert_amg]
+references: [metis_ref, cert_jacobi]
+win_threshold: {metis_ref: 0.6, cert_jacobi: 1.0}   # 053 H1 (<= 0.6x direct), H2 (<= Jacobi)

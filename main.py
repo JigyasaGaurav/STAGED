@@ -63,6 +63,12 @@ def _long_edge_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _method_ratio_summary(cfg, run_dir):
+    from src.analysis.method_ratio_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "summarize": _summarize,
@@ -72,6 +78,7 @@ TASKS = {
     "geometry_summary": _geometry_summary,
     "ordering_summary": _ordering_summary,
     "long_edge_summary": _long_edge_summary,
+    "method_ratio_summary": _method_ratio_summary,
 }
 ANALYSIS_TASKS = {
     "summarize",
@@ -81,6 +88,7 @@ ANALYSIS_TASKS = {
     "geometry_summary",
     "ordering_summary",
     "long_edge_summary",
+    "method_ratio_summary",
 }  # read existing run dirs; never create one
 
 

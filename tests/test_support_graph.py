@@ -90,3 +90,18 @@ def test_no_long_edges_is_exact_preconditioner():
     rec = sel.as_record()
     assert rec["precond_n_long"] == 0
     assert rec["iters_max"] <= 2
+
+
+def test_method_ratio_summary_pairs_seeds():
+    from src.analysis.method_ratio_summary import cell_rows
+
+    def rec(seed, method, wall, status="certified"):
+        return {"step": 0, "graph.long_frac": 0.05, "gp.tau": 0.1, "seed": seed, "n": 9,
+                "method": method, "wall_seconds": wall, "work_equiv": 1.0, "iters_max": 3,
+                "status": status, "regret": 0.0}  # fmt: skip
+
+    recs = [rec(1, "a", 1.0), rec(1, "ref", 4.0, "exact")]
+    recs += [rec(2, "a", 3.0), rec(2, "ref", 2.0, "exact")]
+    (row,) = cell_rows(recs, ["a"], ["ref"], {"ref": 0.6})
+    assert np.isclose(row["a/ref.wall"]["mean"], (0.25 + 1.5) / 2)
+    assert row["a/ref.wins"] == "1/2" and row["bad_picks"] == 0
