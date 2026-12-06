@@ -1,0 +1,9 @@
+# one-seed timing probe on the largest graphs (3D side 25, 2D side 128) at the extreme cells
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: probe_d3_side25_frac0-0.05_tau0.0035}
+problem:
+  graph: {dim: 3, side: 25}
+sweep:
+  graph.long_frac: [0.0, 0.05]
+  gp.tau: [0.0035]

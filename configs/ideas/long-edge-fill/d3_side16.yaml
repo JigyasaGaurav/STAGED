@@ -1,0 +1,4 @@
+base: _base.yaml
+output: {exp_name: d3_side16_frac0-0.01-0.05_tau0.1-0.0035_p64}
+problem:
+  graph: {dim: 3, side: 16}
