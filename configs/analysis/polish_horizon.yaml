@@ -6,6 +6,6 @@ plain: rec_rr_hyb  # never polish
 fixed: rec_rr_hyb_p8  # always polish the cold step
 adaptive_prefix: rec_rr_hyb_ap  # + horizon K = method name of the online rule planned for K steps
 horizons: [10, 16, 24, 32]
-metrics: [wall_seconds, work_equiv]
+metrics: [wall_eq_seconds, wall_seconds, work_equiv]  # wall_eq: cold step equalized (see module)
 n_boot: 2000
 seed: 3407

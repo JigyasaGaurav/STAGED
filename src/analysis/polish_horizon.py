@@ -43,9 +43,47 @@ def _ratio(a: dict, b: dict, n_boot: int, rng: np.random.Generator) -> dict[str,
     return {"n": len(keys), "geo_mean": gm, "ci95": [lo, hi]}
 
 
+def add_cold_equalized_wall(
+    records: list[dict[str, Any]], plain: str, fixed: str, prefix: str
+) -> list[dict[str, Any]]:
+    """Add `wall_eq_seconds`: wall with the step-0 (cold) wall equalized across methods.
+
+    Never-polish and adaptive methods run the identical cold step (the adaptive decision comes
+    at step 1), but shards run in lock-step, so each method's cold step meets different node
+    contention (044: 45-61 s for the same computation). Their step-0 wall is replaced by the
+    per-(point, seed) median over these identical cold steps; the always-polish method gets
+    that median plus a polish wall (below). Warm steps keep their measured wall.
+    """
+    same = [m for m in {r["method"] for r in records} if m == plain or m.startswith(prefix)]
+    med: dict[tuple[int, int], float] = {}
+    for key in {(r["point"], r["seed"]) for r in records}:
+        w = [r["wall_seconds"] for r in records if (r["point"], r["seed"]) == key
+             and r["step"] == 0 and r["method"] in same]  # fmt: skip
+        med[key] = float(np.median(w))
+    # The fixed polish also runs in the contended cold phase (044 side 64: 27.8 s at step 0 vs
+    # 17.1 s for the same ~310 matvecs at step 1), so when an adaptive method polished the
+    # same (point, seed), the fixed method's polish wall is taken as their median instead.
+    apol: dict[tuple[int, int], list[float]] = {}
+    for r in records:
+        if r["method"].startswith(prefix) and "polish_seconds" in r:
+            apol.setdefault((r["point"], r["seed"]), []).append(float(r["polish_seconds"]))
+    out = []
+    for r in records:
+        r = {**r, "wall_eq_seconds": r["wall_seconds"]}
+        key = (r["point"], r["seed"])
+        if r["step"] == 0 and (r["method"] in same or r["method"] == fixed):
+            pol = 0.0
+            if r["method"] == fixed:
+                own = float(r.get("polish_seconds", 0.0))
+                pol = float(np.median(apol[key])) if key in apol else own
+            r["wall_eq_seconds"] = med[key] + pol
+        out.append(r)
+    return out
+
+
 def summarize_dir(rd: Path, cfg: dict[str, Any], rng: np.random.Generator) -> dict[str, Any]:
-    recs = load_records(rd)
     plain, fixed, pre = cfg["plain"], cfg["fixed"], cfg["adaptive_prefix"]
+    recs = add_cold_equalized_wall(load_records(rd), plain, fixed, pre)
     n_boot = int(cfg.get("n_boot", 2000))
     rows = []
     for K in [int(k) for k in cfg["horizons"]]:
