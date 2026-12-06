@@ -1,0 +1,15 @@
+# 049 follow-up (queue 119): where does the 2D WALL ranking flip? Larger 2D grids (side 256/512, n 65k/262k),
+# long_frac up to 0.1, tau 0.1 only. ND_GRID dropped (geometric ND is meaningless with long edges and its fill
+# explodes 75x at n 16k). Same direct referee (MMD) and methods otherwise.
+# Expectation stated before the run: iterative (Jacobi) wall <= direct wall at n 262k for long_frac 0.05.
+base: _base.yaml
+methods:
+  - {name: metis, type: direct, ordering: ND_METIS, batch: 256,
+     nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}}
+  - {name: cert_jacobi, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: cert_amg, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: amg, max_coarse: 10}}
+sweep:
+  graph.long_frac: [0.0, 0.01, 0.05, 0.1]
+  gp.tau: [0.1]
