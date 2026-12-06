@@ -1,0 +1,6 @@
+# 044 main analysis: the three 32-step cells.
+base: ../../analysis/polish_horizon.yaml
+run_dirs:
+  - results/adaptive-polish/20261205/refine_side48_tau1.0_p64_k32
+  - results/adaptive-polish/20261205/refine_side64_tau1.0_p64_k32
+  - results/adaptive-polish/20261205/refine_side64_tau0.1_p64_k32

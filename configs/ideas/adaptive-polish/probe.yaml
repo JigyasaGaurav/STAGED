@@ -1,0 +1,8 @@
+# Probe: one seed, side 32 tau 1, 32 steps (output dir, cfg.json, decision fields).
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: probe_refine_side32_tau1.0_p64_k32}
+problem:
+  gp: {tau: 1.0}
+sweep:
+  graph.side: [32]

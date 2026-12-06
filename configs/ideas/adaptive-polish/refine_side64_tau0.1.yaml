@@ -1,0 +1,7 @@
+# 044 cell: side 64, tau 0.1, 32 greedy steps, 5 seeds.
+base: _base.yaml
+output: {exp_name: refine_side64_tau0.1_p64_k32}
+problem:
+  gp: {tau: 0.1}
+sweep:
+  graph.side: [64]

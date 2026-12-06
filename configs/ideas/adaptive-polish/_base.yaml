@@ -1,0 +1,22 @@
+# 044 adaptive-polish (queue 95): decide the cold-step polish online at the first warm step.
+# Same refined 3D grids, pool, seeds and referee as 036/038. One 32-step run per cell; the
+# adaptive rule is run with horizons 10/16/24/32 and compared on the matching step prefix.
+base: ../frozen-amg/_base.yaml
+output: {idea: adaptive-polish, exp_name: CHANGE_ME}
+greedy_steps: 32
+direct: {steps: [0, 31], fallback: woodbury_nd}
+seeds: [3407, 3408, 3409, 3410, 3411]
+methods:
+  - {name: rec_rr_hyb, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_p8, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     cold_polish_tol: 1.0e-8, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_ap10, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     adaptive_polish: {horizon: 10, tol: 1.0e-8, margin: 1.0, precond: cold}, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_ap16, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     adaptive_polish: {horizon: 16, tol: 1.0e-8, margin: 1.0, precond: cold}, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_ap24, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     adaptive_polish: {horizon: 24, tol: 1.0e-8, margin: 1.0, precond: cold}, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_hyb_ap32, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     adaptive_polish: {horizon: 32, tol: 1.0e-8, margin: 1.0, precond: cold}, precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}

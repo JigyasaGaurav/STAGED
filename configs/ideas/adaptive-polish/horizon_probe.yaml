@@ -1,0 +1,2 @@
+base: ../../analysis/polish_horizon.yaml
+run_dirs: [results/adaptive-polish/20261205/probe_refine_side32_tau1.0_p64_k32]
