@@ -39,23 +39,34 @@ def score_intervals(
     sigma2: float,
     lam: float,
     diag_bound: str = "quadratic",
+    radius_ub: np.ndarray | None = None,
+    energy_ub: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Certified [l, h] for each column. X, AX, Rres are (n, m); returns two (m,) arrays.
 
     diag_bound="quadratic" uses the bound above (error shrinks with ||r||^2).
     diag_bound="radius" bounds (s_i)_i by x_i +/- d (error shrinks with ||r||): ablation.
+
+    radius_ub / energy_ub (m,): optional extra certified bounds on ||s_i - x||_2 and on
+    r^T A^{-1} r (e.g. the constant-mode Schur bounds in deflation.py). They enter through
+    min(), so with None the plain residual bounds are reproduced bit-exactly.
     """
     m = cand.size
     cols = np.arange(m)
     rnorm = np.linalg.norm(Rres, axis=0)  # (m,)
     d = rnorm / lam
+    if radius_ub is not None:
+        d = np.minimum(d, radius_ub)  # (m,)
     u = np.linalg.norm(X[targets, :], axis=0)  # (m,)
     x_ii = X[cand, cols]
     floor = 1.0 / A_diag[cand]  # 1/A_ii <= (A^{-1})_ii by Cauchy-Schwarz
     if diag_bound == "quadratic":
         q = 2.0 * x_ii - np.einsum("ij,ij->j", X, AX)  # (m,)
         d_lo = np.maximum(floor, q)
-        d_hi = q + rnorm**2 / lam
+        energy = rnorm**2 / lam  # r^T A^{-1} r <= ||r||^2 / lam
+        if energy_ub is not None:
+            energy = np.minimum(energy, energy_ub)  # (m,)
+        d_hi = q + energy
     elif diag_bound == "radius":
         d_lo = np.maximum(floor, x_ii - d)
         d_hi = x_ii + d

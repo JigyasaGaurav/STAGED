@@ -11,12 +11,13 @@ All PCG methods share the preconditioner, zero initial guess, and candidate pool
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
 
 from src.acquisition.bounds import exact_scores, point_scores, score_intervals
+from src.acquisition.deflation import make_deflation
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import BlockPCG, WorkCounter, col_index, make_pcg
@@ -242,6 +243,10 @@ def eliminate(
     eps = eps_abs + eps_rel * l_b. eps=0 gives the strict rule, which cannot stop on
     an exact tie; that is intended and reported.
     """
+    if cfg.get("lam_floor") == "exact_diagnostic":
+        # NOT a certificate: dense lambda_min(A) replaces tau to measure what any better
+        # floor could save at most (diagnostic only; small n).
+        prob = replace(prob, lam_floor=float(np.linalg.eigvalsh(prob.A.toarray())[0]))
     n, cand = prob.n, prob.candidates
     m = cand.size
     chunk, cap = int(cfg["chunk"]), int(cfg["max_iters"])
@@ -258,6 +263,11 @@ def eliminate(
     E = _unit_rhs(n, cand)
     solver = make_pcg(prob.A, E, cfg, work, X0, R0, M)
     A_diag = prob.A.diagonal()
+    # Constant-mode deflation (cfg `deflation`) only changes the certificate: a corrected
+    # copy of each iterate is scored, the solver state is untouched. One matvec A u.
+    defl = make_deflation(prob.A, prob.lam_floor, cfg.get("deflation"))
+    if defl is not None:
+        work.matvecs += 1
     R_true = E.copy() if R0 is None else R0.copy()  # (n, m) true residual at last check
     lo, hi = np.zeros(m), np.full(m, np.inf)
     active = np.ones(m, dtype=bool)
@@ -291,10 +301,14 @@ def eliminate(
             _, Rres = solver.true_residual(act, Eact, Xact)
             R_true[:, col_index(act)] = Rres
             solver.after_check(act, Rres)  # mixed precision may restart columns here
+        Xs, Rs, radius_ub, energy_ub = Xact, Rres, None, None
+        if defl is not None:
+            Xs, Rs, radius_ub, energy_ub = defl.correct(Xact, Rres)
         # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
         l_new, h_new = score_intervals(
-            Xact, Eact - Rres, Rres, cand[act], prob.targets, A_diag,
+            Xs, Eact - Rs, Rs, cand[act], prob.targets, A_diag,
             prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
+            radius_ub=radius_ub, energy_ub=energy_ub,
         )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
         hi[act] = np.minimum(hi[act], h_new)
