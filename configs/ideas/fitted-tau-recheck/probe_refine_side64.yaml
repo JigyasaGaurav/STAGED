@@ -1,0 +1,8 @@
+# Timing probe: 1 seed, 2 greedy steps, fresh referee on step 0 only.
+base: refine_base.yaml
+seeds: [3407]
+greedy_steps: 2
+direct: {steps: [0], fallback: woodbury_nd}
+output: {exp_name: probe_refine_side64_tau0.0035_p64_k2}
+sweep:
+  graph.side: [64]

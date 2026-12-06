@@ -1,0 +1,8 @@
+# 050: paired wall_seconds ratio rec_rr_amg_frz / woodbury_nd, summed over the greedy batch (steps null).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/fitted-tau-recheck/20261206/refine_side48_tau0.0035_p64_k10, results/fitted-tau-recheck/20261206/refine_side64_tau0.0035_p64_k10]
+method_a: rec_rr_amg_frz
+method_b: woodbury_nd
+metric: wall_seconds
+sum_steps: true
+steps: null
