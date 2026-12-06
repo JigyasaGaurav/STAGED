@@ -247,3 +247,44 @@ def test_cold_polish_gives_near_exact_warm_starts_and_same_picks():
         if step == 1:
             assert s1.extra["warm_res_median"] < 1e-10 < s0.extra["warm_res_median"]
         prob = prob.observe(best)
+
+
+def test_polish_decision_known_answers():
+    from src.acquisition.recycling import polish_decision
+
+    # cold_res 1e-4 -> tol 1e-8 is the same log-distance again: cost = cold_seconds = 10.
+    # saving = 2 s * (300 - 60) / 300 = 1.6 s per remaining step.
+    go, saving, cost = polish_decision(10, 2.0, 300, 60, 10.0, 1e-4, 1e-8, 1.0)
+    assert go and saving == pytest.approx(1.6) and cost == pytest.approx(10.0)
+    assert not polish_decision(5, 2.0, 300, 60, 10.0, 1e-4, 1e-8, 1.0)[0]  # 8 < 10
+    assert not polish_decision(10, 2.0, 300, 60, 10.0, 1e-4, 1e-8, 2.0)[0]  # margin 2: 16 < 20
+    at_tol = polish_decision(100, 2.0, 300, 60, 10.0, 1e-9, 1e-8, 1.0)
+    assert at_tol == (False, pytest.approx(1.6), 0.0)
+    assert polish_decision(100, 2.0, 60, 60, 10.0, 1e-4, 1e-8, 1.0)[:2] == (False, 0.0)  # at floor
+
+
+@pytest.mark.parametrize("horizon", [2, 1000])
+def test_adaptive_polish_runs_once_with_cold_amg_and_keeps_exact_picks(horizon):
+    """margin 0: polish iff any step-1 work above the check floor remains to be saved."""
+    prob = small_problem(15, "grid", tau=0.1)
+    sel = RecycledAdaptive()
+    pc = {"kind": "amg", "max_coarse": 10, "warm": {"kind": "jacobi"}}
+    cfg = {**ADAPT, "winner_tol": 1e-6, "precond": pc,
+           "adaptive_polish": {"horizon": horizon, "tol": 1e-12, "margin": 0.0}}  # fmt: skip
+    for step in range(4):
+        best = int(prob.candidates[np.argmax(dense_scores(prob))])
+        s = sel(prob, cfg)
+        assert s.chosen == best and s.status == "certified", step
+        assert ("ap_polish" in s.extra) == (step == 1)
+        polished = step == 1 and horizon == 1000
+        assert ("polish_matvecs" in s.extra) == polished
+        if step == 1:
+            assert s.extra["ap_remaining"] == horizon - 2
+            assert s.extra["ap_polish"] == polished
+        if polished:  # AMG applies of the polish are counted at AMG cost on a Jacobi step
+            assert s.extra["polish_precond_applies"] > 0
+            amg = 3.0 * s.extra["polish_precond_applies"]
+            assert s.work["work_equiv"] == s.work["matvecs"] + amg
+        if step == 2 and horizon == 1000:
+            assert s.extra["warm_res_median"] < 1e-10
+        prob = prob.observe(best)

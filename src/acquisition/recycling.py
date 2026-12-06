@@ -24,6 +24,12 @@ of A_t and lam_floor of A_t), so freezing changes cost only, never correctness.
 Warm preconditioner (`precond.warm: {kind: ...}`): every step after the first uses this
 preconditioner config instead (e.g. AMG for the cold first step, Jacobi once warm starts
 leave only the error the previous step could not see). Work is counted with the kind used.
+Adaptive polish (`adaptive_polish: {horizon, tol, margin, precond}`, recycled_adaptive only):
+decide online, at the first warm step, whether to polish the stored columns to tol (default
+winner_tol), from measured quantities only: this step's wall above the check floor (the saving
+per remaining step) vs the cold step's convergence rate extrapolated to tol (the cost). See
+polish_decision. The polish uses the cold step's M by default and runs after the pick.
+
 Cold polish (`cold_polish_tol`, recycled_adaptive only): on a cold step, once the pick is
 certified, keep iterating every column to ||r_i|| <= tol. The pick is unchanged; later warm
 starts inherit the extra accuracy (exact cold columns -> warm residuals are only the
@@ -44,6 +50,7 @@ import numpy as np
 
 from src.acquisition.bounds import exact_scores, point_scores
 from src.acquisition.selectors import (
+    PRECOND_MATVEC_COST,
     Selection,
     _unit_rhs,
     _with_equiv,
@@ -227,11 +234,44 @@ def _polish(
                     "polish_seconds": time.perf_counter() - t}  # fmt: skip
 
 
+def polish_decision(
+    remaining: int,
+    step_seconds: float,
+    step_matvecs: int,
+    n_checks: int,
+    cold_seconds: float,
+    cold_res: float,
+    tol: float,
+    margin: float,
+) -> tuple[bool, float, float]:
+    """Online polish rule (adaptive_polish), decided at the first warm step.
+
+    Saving per later step: the share of this step's wall above the check floor (one residual
+    recompute per column), step_seconds * (matvecs - n_checks) / matvecs; a polished step sits
+    at the floor (038). Polish cost: under linear convergence the cold step took cold_seconds
+    to cut the residual from 1 to cold_res, so cutting it further to tol takes about
+    cold_seconds * log(cold_res / tol) / log(1 / cold_res). Polish iff
+    remaining * saving > margin * cost. Returns (polish, saving_per_step, cost).
+    """
+    excess = max(step_matvecs - n_checks, 0)
+    saving = step_seconds * excess / step_matvecs if step_matvecs > 0 else 0.0
+    if not 0.0 < cold_res < 1.0 or cold_res <= tol:
+        return False, saving, 0.0  # already at tol (or no usable rate): nothing to buy
+    cost = cold_seconds * np.log(cold_res / tol) / np.log(1.0 / cold_res)
+    return bool(remaining * saving > margin * cost), saving, float(cost)
+
+
 class RecycledAdaptive:
     """Certified elimination per step, warm-started from recycled iterates."""
 
     def __init__(self) -> None:
         self.rec = Recycler()
+        self.step = 0  # calls so far (greedy step index of this call)
+        # adaptive_polish state, reset at every cold step
+        self.cold_seconds = 0.0
+        self.cold_res = 1.0
+        self.M_cold: Preconditioner | None = None
+        self.decided = True
 
     def __call__(self, prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         t0 = time.perf_counter()
@@ -246,9 +286,62 @@ class RecycledAdaptive:
         if tol is not None and not info["warm"]:
             X, R, pinfo = _polish(prob, cfg, work, X, R, M, float(tol))
             info.update(pinfo)
+        extra_equiv = 0.0
+        ap = cfg.get("adaptive_polish")
+        if ap is not None:
+            X, R, extra_equiv = self._adaptive_polish(prob, cfg, ap, work, X, R, M, info, t0)
         self.rec.store(prob, X, R)
         info["n_iterated"] = int((el.iters > 0).sum())
-        return adaptive_selection(prob, cfg, el, work, t0, info)
+        self.step += 1
+        sel = adaptive_selection(prob, cfg, el, work, t0, info)
+        sel.work["work_equiv"] += extra_equiv
+        return sel
+
+    def _adaptive_polish(
+        self,
+        prob: GraphGPProblem,
+        cfg: dict[str, Any],
+        ap: dict[str, Any],
+        work: WorkCounter,
+        X: np.ndarray,
+        R: np.ndarray,
+        M: Preconditioner,
+        info: dict[str, Any],
+        t0: float,
+    ) -> tuple[np.ndarray, np.ndarray, float]:
+        """Cold step: record its rate and M. First warm step: apply polish_decision once.
+
+        ap: {horizon: total greedy steps, tol (default winner_tol), margin (1.0),
+        precond: cold | step}. "cold" polishes with the cold step's M (built on A_0; still an
+        SPD preconditioner for A_t >= A_0, 036). Returns (X, R, extra work_equiv): the polish's
+        preconditioner applies are of the cold kind, not this step's, so they are added here.
+        """
+        tol = float(ap.get("tol", cfg.get("winner_tol", 1e-8)))
+        if not info["warm"]:
+            self.cold_seconds = time.perf_counter() - t0 - info["precond_setup_seconds"]
+            self.cold_res = float(np.median(np.linalg.norm(R, axis=0)))
+            self.M_cold, self.decided = M, False
+            return X, R, 0.0
+        if self.decided:
+            return X, R, 0.0
+        self.decided = True
+        remaining = int(ap["horizon"]) - self.step - 1  # steps after this one
+        go, saving, cost = polish_decision(
+            remaining, time.perf_counter() - t0, work.matvecs, int(prob.candidates.size),
+            self.cold_seconds, self.cold_res, tol, float(ap.get("margin", 1.0)),
+        )  # fmt: skip
+        info.update(ap_polish=go, ap_saving_est=saving, ap_cost_est=cost,
+                    ap_remaining=remaining, ap_cold_res=self.cold_res)  # fmt: skip
+        if not go:
+            return X, R, 0.0
+        Mp = self.M_cold if ap.get("precond", "cold") == "cold" else M
+        pw = WorkCounter()
+        X, R, pinfo = _polish(prob, cfg, pw, X, R, Mp, tol)
+        info.update(pinfo)
+        work.matvecs += pw.matvecs
+        work.check_matvecs += pw.check_matvecs
+        info["polish_precond_applies"] = pw.precond_applies
+        return X, R, float(PRECOND_MATVEC_COST[Mp.name] * pw.precond_applies)
 
 
 class RecycledUniform:
