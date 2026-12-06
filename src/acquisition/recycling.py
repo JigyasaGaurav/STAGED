@@ -24,6 +24,9 @@ of A_t and lam_floor of A_t), so freezing changes cost only, never correctness.
 Warm preconditioner (`precond.warm: {kind: ...}`): every step after the first uses this
 preconditioner config instead (e.g. AMG for the cold first step, Jacobi once warm starts
 leave only the error the previous step could not see). Work is counted with the kind used.
+Stall fallback (`stall_fallback: {max_iters: K}`, recycled_adaptive only): a warm step that is
+still unresolved after K iterations per column under its own M resumes under the last cold
+step's M (the hybrid's step-0 AMG hierarchy), so a near-tie cannot stall on Jacobi.
 Adaptive polish (`adaptive_polish: {horizon, tol, margin, precond}`, recycled_adaptive only):
 decide online, at the first warm step, whether to polish the stored columns to tol (default
 winner_tol), from measured quantities only: this step's wall above the check floor (the saving
@@ -51,6 +54,7 @@ import numpy as np
 from src.acquisition.bounds import exact_scores, point_scores
 from src.acquisition.selectors import (
     PRECOND_MATVEC_COST,
+    Elimination,
     Selection,
     _unit_rhs,
     _with_equiv,
@@ -272,6 +276,51 @@ class RecycledAdaptive:
         self.cold_res = 1.0
         self.M_cold: Preconditioner | None = None
         self.decided = True
+        self.M_first: Preconditioner | None = None  # M of the last cold step (stall_fallback)
+
+    def _eliminate(
+        self,
+        prob: GraphGPProblem,
+        cfg: dict[str, Any],
+        work: WorkCounter,
+        X0: np.ndarray | None,
+        R0: np.ndarray | None,
+        M: Preconditioner,
+        info: dict[str, Any],
+    ) -> tuple[Elimination, float]:
+        """eliminate, with the optional stall fallback (cfg `stall_fallback: {max_iters: K}`).
+
+        Warm steps only: the elimination runs with a per-column cap of K iterations under this
+        step's M (e.g. Jacobi). If it ends cap_unresolved, it resumes from its iterates and true
+        residuals under the last cold step's M (e.g. the AMG hierarchy built on A_0; still SPD
+        and spectrally equivalent for A_t >= A_0, see the module docstring) with the full
+        max_iters. The certificate never uses M, so the pick stays exactly as safe; intervals
+        are re-evaluated from the carried residuals. Returns (elimination, extra work_equiv):
+        the fallback's preconditioner applies are of the cold kind, counted here.
+        """
+        sf = cfg.get("stall_fallback")
+        Mf = self.M_first
+        if sf is None or not info["warm"] or Mf is None or Mf.name == M.name:
+            return eliminate(prob, cfg, work, X0, R0, M), 0.0
+        k = int(sf["max_iters"])
+        if k < 1:
+            raise ValueError("stall_fallback.max_iters must be >= 1")
+        el = eliminate(prob, {**cfg, "max_iters": k}, work, X0, R0, M)
+        info["stall_fallback"] = el.status == "cap_unresolved"
+        if not info["stall_fallback"]:
+            return el, 0.0
+        fw = WorkCounter()
+        t = time.perf_counter()
+        el2 = eliminate(prob, cfg, fw, el.X, el.R, Mf)
+        work.matvecs += fw.matvecs
+        work.check_matvecs += fw.check_matvecs
+        info.update(fallback_matvecs=fw.matvecs, fallback_precond_applies=fw.precond_applies,
+                    fallback_seconds=time.perf_counter() - t, fallback_kind=Mf.name,
+                    fallback_stage1_iters_max=int(el.iters.max()))  # fmt: skip
+        # Iterations per column across both stages (iters_max/mean in the record).
+        el2.iters = el2.iters + el.iters
+        el2.rounds += el.rounds
+        return el2, float(PRECOND_MATVEC_COST[Mf.name] * fw.precond_applies)
 
     def __call__(self, prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         t0 = time.perf_counter()
@@ -280,16 +329,18 @@ class RecycledAdaptive:
         X0, R0, info = self.rec.warm_start(prob, cfg, work)
         M, pinfo = self.rec.preconditioner(prob, cfg)
         info.update(pinfo)
-        el = eliminate(prob, cfg, work, X0, R0, M)
+        if not info["warm"]:
+            self.M_first = M
+        el, extra_equiv = self._eliminate(prob, cfg, work, X0, R0, M, info)
         X, R = el.X, el.R
         tol = cfg.get("cold_polish_tol")
         if tol is not None and not info["warm"]:
             X, R, pinfo = _polish(prob, cfg, work, X, R, M, float(tol))
             info.update(pinfo)
-        extra_equiv = 0.0
         ap = cfg.get("adaptive_polish")
         if ap is not None:
-            X, R, extra_equiv = self._adaptive_polish(prob, cfg, ap, work, X, R, M, info, t0)
+            X, R, ap_equiv = self._adaptive_polish(prob, cfg, ap, work, X, R, M, info, t0)
+            extra_equiv += ap_equiv
         self.rec.store(prob, X, R)
         info["n_iterated"] = int((el.iters > 0).sum())
         self.step += 1

@@ -288,3 +288,32 @@ def test_adaptive_polish_runs_once_with_cold_amg_and_keeps_exact_picks(horizon):
         if step == 2 and horizon == 1000:
             assert s.extra["warm_res_median"] < 1e-10
         prob = prob.observe(best)
+
+
+def test_stall_fallback_switches_to_cold_amg_and_keeps_exact_picks():
+    """K = 1 forces the fallback on any warm step not certified in one chunk; a huge K never
+    triggers it and must reproduce the plain hybrid exactly (same picks, same work)."""
+    prob = small_problem(15, "grid", tau=0.01)
+    plain, forced, never = RecycledAdaptive(), RecycledAdaptive(), RecycledAdaptive()
+    pc = {"kind": "amg", "max_coarse": 10, "warm": {"kind": "jacobi"}}
+    base = {**ADAPT, "winner_tol": 1e-6, "precond": pc}
+    fcfg = {**base, "stall_fallback": {"max_iters": 1}}
+    ncfg = {**base, "stall_fallback": {"max_iters": 10**6}}
+    n_fallback = 0
+    for step in range(5):
+        best = int(prob.candidates[np.argmax(dense_scores(prob))])
+        s0, s1, s2 = plain(prob, base), forced(prob, fcfg), never(prob, ncfg)
+        for s in (s0, s1, s2):
+            assert s.chosen == best and s.status == "certified", step
+        assert ("stall_fallback" in s1.extra) == (step > 0)
+        assert not s2.extra.get("stall_fallback", False)
+        assert s2.work["matvecs"] == s0.work["matvecs"]
+        if s1.extra.get("stall_fallback"):
+            n_fallback += 1
+            assert s1.extra["fallback_kind"] == "amg"
+            assert s1.extra["fallback_precond_applies"] > 0
+            amg = 3.0 * s1.extra["fallback_precond_applies"]
+            assert s1.work["work_equiv"] == s1.work["matvecs"] + amg
+            assert s1.extra["iters_max"] > s1.extra["fallback_stage1_iters_max"]
+        prob = prob.observe(best)
+    assert n_fallback >= 1
