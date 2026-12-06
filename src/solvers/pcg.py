@@ -7,7 +7,7 @@ in single-vector sparse matrix-vector products: a block product on k columns cou
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -33,6 +33,10 @@ class WorkCounter:
     precond_applies: int = 0  # single-column preconditioner applications
     low_matvecs: int = 0  # subset of matvecs done in float32 (mixed precision)
     restarts: int = 0  # mixed precision: refinement restarts (one per column restart)
+    # Preconditioners with a per-instance apply cost (support: factor solve flops / 2 nnz(A))
+    # set these from their `matvec_equiv` / `info`; < 0 means "use the per-kind table".
+    precond_cost: float = -1.0
+    precond_info: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, int]:
         return {
@@ -65,6 +69,9 @@ class BlockPCG:
         must produce that dtype too. rho_floor overrides RHO_FLOOR (float32 underflows it).
         """
         self.A, self.M, self.work = A, M, work
+        if hasattr(M, "matvec_equiv"):
+            work.precond_cost = float(M.matvec_equiv)  # type: ignore[attr-defined]
+            work.precond_info = dict(M.info)  # type: ignore[attr-defined]
         n, m = B.shape
         self.low = B.dtype == np.float32
         self.X = np.zeros((n, m), dtype=B.dtype) if X0 is None else X0.copy()  # (n, m)
@@ -280,6 +287,7 @@ def make_pcg(
     work: WorkCounter,
     X0: np.ndarray | None = None,
     R0: np.ndarray | None = None,
+    coords: np.ndarray | None = None,
 ) -> BlockPCG | MixedPCG:
     """Build the PCG solver a method config asks for.
 
@@ -288,7 +296,7 @@ def make_pcg(
     """
     precision = cfg.get("precision", "float64")
     if precision == "float64":
-        return BlockPCG(A, B, build_preconditioner(cfg["precond"], A), work, X0, R0)
+        return BlockPCG(A, B, build_preconditioner(cfg["precond"], A, coords), work, X0, R0)
     if precision == "mixed":
         # Preconditioner built from the float32 matrix so Jacobi stays float32 throughout.
         M32 = _CastPreconditioner(build_preconditioner(cfg["precond"], A.astype(np.float32)))
