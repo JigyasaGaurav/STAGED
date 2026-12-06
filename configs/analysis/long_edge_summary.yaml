@@ -1,0 +1,7 @@
+# uv run python main.py --config configs/analysis/long_edge_summary.yaml run_dirs=[...]
+# Paired ratios vs long_frac 0 of best direct fill/flops and certified PCG work (049 long-edge-fill).
+task: long_edge_summary
+run_dirs: ???
+direct_methods: [direct_mmd, metis]   # best direct = min Cholesky flops over these
+iter_methods: [cert_jacobi, cert_amg]
+vec_flops: 11.0   # vector work per PCG column iteration (src/analysis/flops.py)
