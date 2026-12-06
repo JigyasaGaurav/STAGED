@@ -1,0 +1,8 @@
+# 052: paired wall_seconds ratio rec_rr_hyb / woodbury_nd, summed over greedy batch (steps null).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/stall-fallback/20261206/refine_side48_tau0.0035_p64_k10_sf, results/stall-fallback/20261206/refine_side64_tau0.0035_p64_k10_sf]
+method_a: rec_rr_hyb
+method_b: woodbury_nd
+metric: wall_seconds
+sum_steps: true
+steps: null

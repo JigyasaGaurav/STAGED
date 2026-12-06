@@ -1,0 +1,5 @@
+base: base.yaml
+seeds: [3407, 3408, 3409, 3410, 3411]
+output: {exp_name: refine_side48_tau0.0035_p64_k10_sf}
+sweep:
+  graph.side: [48]

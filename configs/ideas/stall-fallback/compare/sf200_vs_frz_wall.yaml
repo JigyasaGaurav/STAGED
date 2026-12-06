@@ -1,0 +1,8 @@
+# 052: paired wall_seconds ratio rec_rr_hyb_sf200 / rec_rr_amg_frz, summed over greedy batch (steps null).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/stall-fallback/20261206/refine_side48_tau0.0035_p64_k10_sf, results/stall-fallback/20261206/refine_side64_tau0.0035_p64_k10_sf]
+method_a: rec_rr_hyb_sf200
+method_b: rec_rr_amg_frz
+metric: wall_seconds
+sum_steps: true
+steps: null
