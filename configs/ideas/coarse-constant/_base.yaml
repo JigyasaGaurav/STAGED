@@ -1,0 +1,27 @@
+# 048 coarse-constant (queue 111): solver-side fix for the fitted tau 0.0035 (045/047).
+# Jacobi vs Jacobi + constant coarse space (balancing / additive) vs smoothed-aggregation AMG.
+# Certificate unchanged (true residuals, lam_floor = tau); only PCG convergence differs.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 5
+save_traces: false
+
+output: {root: results, idea: coarse-constant, exp_name: CHANGE_ME}
+
+problem:
+  graph: {kind: grid, side: 20, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 0.0035, sigma2: 0.5, n_observed: 0}
+  pool: {kind: random, size: 64}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+
+direct: {name: direct_lu, ordering: MMD_AT_PLUS_A, batch: 64}
+
+methods:
+  - {name: jacobi, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: jacobi}}
+  - {name: jacobi_bnn, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: jacobi_bnn}}
+  - {name: jacobi_add, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: jacobi_add}}
+  - {name: amg, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: amg}}
