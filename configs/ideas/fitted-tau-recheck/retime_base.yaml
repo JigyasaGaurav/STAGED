@@ -1,0 +1,20 @@
+# 050 fitted-tau-recheck (queue 116): rerun the report's 017 headline point (3D side 64, n = 262k,
+# recycled certified selector vs Woodbury + ND) at the likelihood-fit tau = 0.0035 (045/047).
+# On the unrefined grid lambda_2(L) ~ 0.0024 at side 64, so tau now sits among the smooth modes and
+# Jacobi PCG slows (048: 2-5.9x on 2D). Adds the 036 hybrid (AMG cold step, Jacobi warm steps) and
+# frozen AMG as the 048 fix. Hypotheses fixed before the sweep: agent doc 050.
+base: ../retime-3d/side64_tau0.1.yaml
+output: {idea: fitted-tau-recheck, exp_name: CHANGE_ME}
+problem:
+  gp: {tau: 0.0035}
+methods:
+  - {name: rec_rr, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_rr_hyb, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_rr_amg_frz, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, freeze: true}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}

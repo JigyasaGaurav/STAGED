@@ -1,0 +1,19 @@
+# 050 fitted-tau-recheck (queue 116): rerun the report's 036 frozen-AMG / hybrid point (refined 3D
+# grids, h^-2 weights) at tau = 0.0035. Here lambda_2(h^-2 L) ~ pi^2 >> tau, so only the constant mode
+# moves; the certificate floor lam_floor = tau still shrinks 29x. Rebuilt AMG and uniform dropped
+# (036: identical work to frozen; uniform not in the report).
+base: ../frozen-amg/_base.yaml
+output: {idea: fitted-tau-recheck, exp_name: CHANGE_ME}
+problem:
+  gp: {tau: 0.0035}
+methods:
+  - {name: rec_rr_amg_frz, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, freeze: true}}
+  - {name: rec_rr_jac, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_rr_hyb, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}
