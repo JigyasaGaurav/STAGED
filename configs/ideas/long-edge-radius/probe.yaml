@@ -1,0 +1,4 @@
+# Timing/sanity probe: shortest band at side 256, one seed.
+base: d2_side256_b1.yaml
+seeds: [3407]
+output: {exp_name: probe_d2_side256_band0.03125-0.0625}
