@@ -1,0 +1,17 @@
+# 045 common-mode-gp: paired comparison of GP variants on the same held-out splits.
+# Hypotheses (pre-registered, checkpoint 2026-12-06 01:10) for the best-nll model:
+# H1 base emp/pred in [0.8, 1.25] in >= 4/5 splits; H2 greedy emp/pred reduction within 2x in
+# >= 4/5; H3 greedy/random <= 0.90 in >= 4/5 (k 10).
+task: heldout_compare
+cal_band: [0.8, 1.25]
+red_factor: 2.0
+h_ratio: 0.9
+reference: plain tau1 (043)
+out_dir: results/common-mode-gp/20261206/tauML_init0.1_k5-10_r20_r1
+runs:
+  - {label: plain tau1 (043), run_dir: results/common-mode-gp/20261206/repro043_tau1-0.1_k5-10_r20, tau: 1.0}
+  - {label: plain tau0.1 (043), run_dir: results/common-mode-gp/20261206/repro043_tau1-0.1_k5-10_r20, tau: 0.1}
+  - {label: cm tau1, run_dir: results/common-mode-gp/20261206/cm_tau1-0.1_k5-10_r20_r1, tau: 1.0}
+  - {label: cm tau0.1, run_dir: results/common-mode-gp/20261206/cm_tau1-0.1_k5-10_r20_r1, tau: 0.1}
+  - {label: tau ML, run_dir: results/common-mode-gp/20261206/tauML_init0.1_k5-10_r20_r1, tau: 0.1}
+  - {label: cm + tau ML, run_dir: results/common-mode-gp/20261206/cm_tauML_init0.1_k5-10_r20_r2, tau: 0.1}
