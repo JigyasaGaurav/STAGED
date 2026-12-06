@@ -74,3 +74,21 @@ def test_cell_values_picks_cheapest_direct_and_ratios():
     assert v["cert.iter_over_direct"] == 400.0 / 320.0
     assert v["cert.wall_over_direct"] == 1.0 / 0.2  # min direct wall
     assert v["n_not_best"] == 0.0
+
+
+def test_distance_band_and_unbounded_default():
+    """max_dist_frac bounds every new edge's L1 length; an infinite band reproduces 049's draw."""
+    W_def, _ = build_graph(_cfg(side=16, long_frac=0.1), np.random.default_rng(5))
+    W_inf, _ = build_graph(
+        _cfg(side=16, long_frac=0.1, max_dist_frac=float("inf")), np.random.default_rng(5)
+    )
+    assert (W_def != W_inf).nnz == 0
+    W0, _ = grid_graph(16, np.random.default_rng(6), 0.5, 1.5, 2)
+    W, coords = build_graph(
+        _cfg(side=16, long_frac=0.1, min_dist_frac=0.25, max_dist_frac=0.5, max_tries_per_edge=999),
+        np.random.default_rng(6),
+    )
+    D = sp.triu(W - W0, 1).tocoo()
+    dist = np.abs(coords[D.row] * 15 - coords[D.col] * 15).sum(axis=1)
+    assert D.nnz == round(0.1 * 256)
+    assert dist.min() >= 4.0 - 1e-9 and dist.max() <= 8.0 + 1e-9

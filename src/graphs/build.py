@@ -134,11 +134,13 @@ def long_edges(
     rng: np.random.Generator,
     present: set[tuple[int, int]],
     max_tries: int,
+    max_dist: float = np.inf,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """n_edges distinct node pairs, new to `present`, with L1 coordinate distance >= min_dist.
+    """n_edges distinct node pairs, new to `present`, with L1 distance in [min_dist, max_dist].
 
-    Pairs are drawn uniformly at random and rejected if too close or already an edge, so the
-    result is uniform over admissible pairs. Raises if max_tries runs out.
+    Pairs are drawn uniformly at random and rejected if outside the band or already an edge, so
+    the result is uniform over admissible pairs (the distance test draws no random numbers, so
+    max_dist = inf reproduces the unbounded stream). Raises if max_tries runs out.
     """
     n = coords.shape[0]
     us, vs, seen = [], [], set(present)
@@ -149,7 +151,10 @@ def long_edges(
             raise RuntimeError(f"only {len(us)}/{n_edges} long edges after {max_tries} tries")
         a, b = (int(x) for x in rng.integers(n, size=2))
         key = (min(a, b), max(a, b))
-        if a == b or key in seen or np.abs(coords[a] - coords[b]).sum() < min_dist:
+        if a == b or key in seen:
+            continue
+        dist = np.abs(coords[a] - coords[b]).sum()
+        if dist < min_dist or dist > max_dist:
             continue
         seen.add(key)
         us.append(a)
@@ -165,10 +170,13 @@ def grid_long_graph(
     dim: int = 3,
     long_frac: float = 0.0,
     min_dist_frac: float = 0.5,
+    max_dist_frac: float = np.inf,
+    max_tries_per_edge: int = 200,
 ) -> tuple[sp.csr_matrix, np.ndarray]:
     """Open grid plus round(long_frac * n) long-range edges (a small-world grid).
 
-    Each extra edge joins two nodes at lattice L1 distance >= min_dist_frac * side, with a
+    Each extra edge joins two nodes at lattice L1 distance in [min_dist_frac, max_dist_frac] * side
+    (a length band; 051: how fast the fill blow-up fades with link length), with a
     weight from the same uniform law as the grid edges. L stays a weighted graph Laplacian, so
     A = L + tau I + D_obs stays an SPD M-matrix with lambda_min >= tau. The grid part is drawn
     first, so long_frac = 0 gives exactly `grid_graph` for the same seed.
@@ -181,7 +189,15 @@ def grid_long_graph(
     lattice = coords * max(side - 1, 1)  # (n, dim) integer lattice positions
     U = sp.triu(W, k=1).tocoo()
     present = set(zip(U.row.tolist(), U.col.tolist(), strict=True))
-    u, v = long_edges(lattice, n_long, min_dist_frac * side, rng, present, 200 * n_long)
+    u, v = long_edges(
+        lattice,
+        n_long,
+        min_dist_frac * side,
+        rng,
+        present,
+        max_tries_per_edge * n_long,
+        max_dist_frac * side,
+    )
     w = rng.uniform(weight_low, weight_high, size=n_long)
     E = sp.coo_matrix((w, (u, v)), shape=(n, n))
     return (W + E + E.T).tocsr(), coords
@@ -237,6 +253,8 @@ def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_m
             int(cfg.get("dim", 3)),
             float(cfg.get("long_frac", 0.0)),
             float(cfg.get("min_dist_frac", 0.5)),
+            float(cfg.get("max_dist_frac", np.inf)),
+            int(cfg.get("max_tries_per_edge", 200)),
         )
     if kind == "knn":
         return knn_graph(int(cfg["n"]), rng, int(cfg["k"]), cfg["lengthscale_factor"])
