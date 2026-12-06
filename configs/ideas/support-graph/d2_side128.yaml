@@ -1,0 +1,4 @@
+base: _base.yaml
+output: {exp_name: d2_side128_frac0-0.05_tau0.1-0.0035_p64}
+problem:
+  graph: {side: 128}

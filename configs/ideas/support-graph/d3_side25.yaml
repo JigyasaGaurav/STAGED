@@ -1,0 +1,5 @@
+# 3D: the factor of P has n^{4/3} fill even without long edges, so the support apply is dearer.
+base: _base.yaml
+output: {exp_name: d3_side25_frac0-0.05_tau0.1-0.0035_p64}
+problem:
+  graph: {dim: 3, side: 25}

@@ -1,0 +1,31 @@
+# 053 support-graph (Codex round 12-06c idea 1, queue 125, subtree D, parent 049): precondition certified PCG
+# on A = L + tau I + D_obs (grid + random long edges) with the METIS factor of P = A minus its long edges
+# (local graph, small ND fill). A = P + U U^T, eig(P^-1 A) >= 1 (drop) or in (0, 1] (lump).
+# Same problems as 049 (grid_long, one cold greedy step, pool 64, all targets, 3 seeds).
+# Hypotheses fixed before the sweep (agent doc 053):
+#   H1 n 65k / 5% / tau 0.1: support wall (factor of P included) <= 0.60x METIS direct wall in >= 2/3 seeds.
+#   H2 same cell: support wall <= certified Jacobi wall in >= 2/3 seeds (Jacobi is 0.49x direct there, 049).
+#   H3 every pick certified and equal to the referee's.
+task: acquire
+seeds: [3407, 3408, 3409]
+greedy_steps: 1
+save_traces: false
+output: {root: results, idea: support-graph, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: grid_long, dim: 2, side: 256, weight_low: 0.5, weight_high: 1.5, long_frac: 0.05, min_dist_frac: 0.5}
+  gp: {tau: 0.1, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 64}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+direct: {name: metis_ref, ordering: ND_METIS, batch: 256, nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}}
+methods:
+  - {name: cert_jacobi, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: cert_amg, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: amg, max_coarse: 10}}
+  - {name: cert_support, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: support, radius: 1.5, mode: drop, ordering: ND_METIS}}
+  - {name: cert_support_lump, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: support, radius: 1.5, mode: lump, ordering: ND_METIS}}
+sweep:
+  graph.long_frac: [0.0, 0.01, 0.05]
+  gp.tau: [0.1, 0.0035]
