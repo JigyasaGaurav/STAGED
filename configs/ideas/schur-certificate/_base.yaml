@@ -1,0 +1,26 @@
+# Constant-mode Schur certificate (046): plain vs corrected-iterate control vs Schur radius,
+# plus an UNCERTIFIED exact-lambda_min floor that bounds what any better floor could save.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 5
+save_traces: false
+
+output: {root: results, idea: schur-certificate, exp_name: CHANGE_ME}
+
+problem:
+  graph: {kind: grid, side: 20, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 0.0035, sigma2: 0.5, n_observed: 0}   # tau = 045's likelihood fit
+  pool: {kind: random, size: 64}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+
+direct: {name: direct_lu, ordering: MMD_AT_PLUS_A, batch: 64}
+
+methods:
+  - {name: plain, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: jacobi}}
+  - {name: correct, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: jacobi}, deflation: {kind: correct}}
+  - {name: schur, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     precond: {kind: jacobi}, deflation: {kind: schur}}
+  - {name: exactfloor_diag, type: adaptive, chunk: 4, max_iters: 50000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, precond: {kind: jacobi}, lam_floor: exact_diagnostic}

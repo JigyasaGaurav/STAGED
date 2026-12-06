@@ -1,0 +1,6 @@
+# One seed, one step, smallest cell: checks output layout before the sweep.
+base: _base.yaml
+output: {exp_name: probe_side12_tau0.0035_obs0}
+seeds: [3407]
+greedy_steps: 1
+problem: {graph: {side: 12}}
