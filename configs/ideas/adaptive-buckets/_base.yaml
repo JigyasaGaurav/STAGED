@@ -1,0 +1,12 @@
+# 064 adaptive-buckets (queue 149, subtree S, parent 062): 062's carried bucket screening loses pruning as the top
+# scores are used up (tau 0.1 all targets: 32-128 -> 650-1060 evaluated of 4087 by step 10). Refine adaptively:
+# when a step evaluates > trigger_frac x pool, split buckets (one new solve per split, the other half by linearity)
+# either the n_split buckets carrying most survivor bound mass ("top") or all buckets ("all", doubling k).
+# Hypotheses fixed before the run (agent doc 064):
+#   H1 tau 0.1 all targets, P 4096, 20 steps: best adaptive rhs ratio (incl. split solves) <= 0.10 in 3/3 seeds.
+#   H2 each adaptive mode beats fixed k 128 on rhs ratio in 3/3 seeds.
+#   H3 0 violations, exact picks at every step, drift <= 1e-10.
+base: ../carry-buckets/_base.yaml
+greedy_steps: 20
+output: {idea: adaptive-buckets, exp_name: CHANGE_ME}
+screen: {buckets: 128, refine: {trigger_frac: 0.0, mode: top, n_split: 64, k_max: 1024}}
