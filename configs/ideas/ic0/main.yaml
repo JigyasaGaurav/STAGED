@@ -1,0 +1,15 @@
+# 059 ic0 (Codex round 12-07a idea 1, queue 140, subtree A, parent 048): zero-fill incomplete Cholesky
+# as the certified-PCG preconditioner vs Jacobi and AMG on the cold step's candidate columns A x = e_c
+# (pool 64), same harness and problems as 057 (task block_cg, independent columns only: widths []).
+# Hypotheses fixed before the sweep (checkpoint 2026-12-07 02:00, agent doc 059):
+#   H1 3D 40^3 tau 0.1: IC(0) setup + solve wall <= 0.85x min(Jacobi, AMG) (each with its setup) in >= 2/3 seeds.
+#   H2 IC(0) matvecs <= 0.5x Jacobi's in all 4 cells (>= 2/3 seeds each).
+#   H3 tau 0.0035: AMG setup + wall < IC(0)'s in both 2D and 3D (>= 2/3 seeds) (AMG removes the low modes).
+#   H4 every column's true relative residual <= 1e-8.
+base: ../block-cg/_base.yaml
+widths: []
+preconds:
+  - {kind: jacobi}
+  - {kind: ic0}
+  - {kind: amg, max_coarse: 10}
+output: {idea: ic0, exp_name: d2s256_d3s40_tau0.1-0.0035_p64_jacobi-ic0-amg}
