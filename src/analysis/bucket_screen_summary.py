@@ -118,14 +118,18 @@ def greedy_totals(recs: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
     for seed, rs in sorted(by.items()):
         rs = sorted(rs, key=lambda r: r["step"])
         k = rs[0]["k"]
-        solves = k + sum(r["n_eval"] for r in rs)
+        solves = k + sum(r["n_eval"] + r.get("refine_solves", 0) for r in rs)
         plain = sum(r["pool"] for r in rs)
         out[seed] = {
             "steps": len(rs),
             "rhs_ratio": solves / plain,
-            "wall_ratio": (sum(r["bucket0_seconds"] + r["screened_seconds"] for r in rs))
+            "wall_ratio": sum(
+                r["bucket0_seconds"] + r["screened_seconds"] + r.get("refine_seconds", 0.0)
+                for r in rs
+            )
             / sum(r["unscreened_seconds"] for r in rs),
             "eval_per_step": [r["n_eval"] for r in rs],
+            "k_final": rs[-1]["k"] + rs[-1].get("refine_solves", 0),
             "violations": int(sum(r["violations"] for r in rs)),
             "all_same_pick": all(r["same_pick"] for r in rs),
             "drift": max(r.get("carry_drift_max_rel", 0.0) for r in rs),
@@ -136,7 +140,8 @@ def greedy_totals(recs: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
 def write_greedy_md(tot: dict[int, dict[str, Any]], path: Path) -> None:
     rows = [
         f"| {s} | {t['steps']} | {t['rhs_ratio']:.3f} | {t['wall_ratio']:.3f} | "
-        f"{' '.join(map(str, t['eval_per_step']))} | {t['violations']} | {t['all_same_pick']} "
+        f"{' '.join(map(str, t['eval_per_step']))} | {t['k_final']} | {t['violations']} "
+        f"| {t['all_same_pick']} "
         f"| {t['drift']:.1e} |"
         for s, t in tot.items()
     ]
@@ -145,8 +150,8 @@ def write_greedy_md(tot: dict[int, dict[str, Any]], path: Path) -> None:
         "Totals over greedy steps. rhs ratio = (k + sum evaluated) / (sum pool sizes); "
         "wall ratio = (bucket solves + screened steps) / (unscreened steps); "
         "factor time excluded (same for both).\n\n"
-        "| seed | steps | rhs ratio | wall ratio | evaluated per step | violations | same picks "
-        "| carried-Z drift |\n|---|---|---|---|---|---|---|---|\n"
+        "| seed | steps | rhs ratio | wall ratio | evaluated per step | k final | violations "
+        "| same picks | carried-Z drift |\n|---|---|---|---|---|---|---|---|---|\n"
         + "\n".join(rows)
         + f"\n\nrhs ratio mean {r.mean():.3f} [min {r.min():.3f}, max {r.max():.3f}]"
         + f" over {r.size} seeds\n"

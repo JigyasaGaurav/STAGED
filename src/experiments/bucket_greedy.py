@@ -23,6 +23,8 @@ from src.acquisition.screening import (
     bucket_upper_bounds,
     is_m_matrix,
     screened_argmax,
+    split_buckets,
+    split_priority,
     update_buckets,
 )
 from src.experiments.acquire import sweep_points
@@ -61,6 +63,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
     sc, d = cfg["screen"], cfg["direct"]
     k, block, tol = int(sc["buckets"]), int(sc["eval_batch"]), float(sc["check_rel_tol"])
     n_steps = int(cfg["greedy_steps"])
+    rf = sc.get("refine") or {}  # adaptive bucket refinement (064); off unless trigger_frac > 0
+    trigger = float(rf.get("trigger_frac", 0.0))
     t_start = time.perf_counter()
     for pi, point in enumerate(sweep_points(cfg)):
         for seed in (int(s) for s in cfg["seeds"]):
@@ -70,6 +74,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                 raise ValueError("A is not an M-matrix: bucket bounds would be invalid")
             H = bucket_rhs(prob.n, prob.targets, k, np.random.default_rng([seed, k]))
             Z, t_bucket0 = None, 0.0
+            split_rng = np.random.default_rng([seed, k, 1])
             for step in range(n_steps):
                 t0 = time.perf_counter()
                 fac = factorize(prob.A, d["ordering"], prob.coords, nd_metis=d.get("nd_metis"))
@@ -88,8 +93,32 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                 t_screen = time.perf_counter() - t0
                 ref = int(np.argmax(g))
                 j = int(prob.candidates[ref])
+                n_ref, t_ref, k_step = 0, 0.0, int(H.shape[1])
+                if (
+                    trigger > 0.0
+                    and step < n_steps - 1
+                    and n_eval > trigger * prob.candidates.size
+                    and H.shape[1] < int(rf["k_max"])
+                ):  # split the buckets inflating the survivors' bounds, with the current factor
+                    t0 = time.perf_counter()
+                    surv = np.flatnonzero(ub >= bg)
+                    room = int(rf["k_max"]) - H.shape[1]
+                    n_split = min(int(rf["n_split"]), room)
+                    cols = (
+                        np.arange(min(H.shape[1], room))
+                        if rf["mode"] == "all"
+                        else split_priority(Z[prob.candidates], surv, n_split)
+                    )
+
+                    def solve(B: np.ndarray, f=fac, n=prob.n) -> np.ndarray:
+                        return _block_solve(f, n, B, block)
+
+                    H, Z, n_ref = split_buckets(H, Z, cols, solve, split_rng)
+                    t_ref = time.perf_counter() - t0
                 rec = {
-                    "point": pi, **point["params"], "seed": seed, "step": step, "k": k,
+                    "point": pi, **point["params"], "seed": seed, "step": step,
+                    "k": k_step,
+                    "refine_solves": n_ref, "refine_seconds": t_ref,
                     "pool": int(prob.candidates.size), "n": prob.n,
                     "factor_seconds": t_fac, "bucket0_seconds": t_bucket0 if step == 0 else 0.0,
                     "unscreened_seconds": t_plain, "screened_seconds": t_screen,

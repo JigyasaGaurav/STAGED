@@ -93,3 +93,44 @@ def update_buckets(
     """
     c = H.T @ s_j  # (k,) bucket sums of the picked column
     return Z - np.outer(s_j, c / (sigma2 + s_j[j]))
+
+
+def split_buckets(
+    H: np.ndarray,
+    Z: np.ndarray,
+    cols: np.ndarray,
+    solve: Callable[[np.ndarray], np.ndarray],
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Split buckets `cols` in two random halves; returns (H', Z', number of new solves).
+
+    Linearity: z(parent) = z(half 1) + z(half 2), so each split needs one new solve
+    (half 1); half 2 = parent - half 1. Buckets with < 2 targets are skipped.
+    H, Z: (n, k) -> (n, k + splits).
+    """
+    new_h = []
+    keep = []
+    for b in cols:
+        members = np.flatnonzero(H[:, b])
+        if members.size < 2:
+            continue
+        half = rng.choice(members, size=members.size // 2, replace=False)
+        h = np.zeros(H.shape[0])
+        h[half] = 1.0
+        new_h.append(h)
+        keep.append(int(b))
+    if not keep:
+        return H, Z, 0
+    Hn = np.stack(new_h, axis=1)  # (n, s)
+    Zn = solve(Hn)  # (n, s)
+    H, Z = H.copy(), Z.copy()
+    H[:, keep] -= Hn
+    Z[:, keep] -= Zn
+    return np.hstack([H, Hn]), np.hstack([Z, Zn]), len(keep)
+
+
+def split_priority(Z: np.ndarray, survivors: np.ndarray, n_split: int) -> np.ndarray:
+    """Buckets carrying most of the surviving candidates' bound mass: top n_split of
+    sum_{i in survivors} z_b(i)^2 (these cross terms inflate the bounds that did not prune)."""
+    mass = np.sum(Z[survivors, :] ** 2, axis=0)  # (k,)
+    return np.argsort(-mass, kind="stable")[:n_split]

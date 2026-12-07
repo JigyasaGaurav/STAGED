@@ -128,3 +128,27 @@ def test_greedy_totals_by_hand() -> None:
     t = greedy_totals(rs)[1]
     assert t["rhs_ratio"] == (4 + 2 + 4) / 19 and t["wall_ratio"] == 2.5 / 8.0
     assert t["eval_per_step"] == [2, 4] and t["drift"] == 0.0
+
+
+def test_split_buckets_matches_fresh_partition_and_tightens() -> None:
+    from src.acquisition.screening import split_buckets, split_priority
+
+    rng = np.random.default_rng(11)
+    A = _random_problem(rng)
+    n = A.shape[0]
+    Ad = A.toarray()
+    targets = rng.choice(n, 40, replace=False)
+    H = bucket_rhs(n, targets, 4, rng)
+    Z = np.linalg.solve(Ad, H)
+    cand = np.arange(n)
+    ub0 = bucket_upper_bounds(Z, cand, A.diagonal(), 0.5)
+    cols = split_priority(Z, cand[:10], 2)
+    assert cols.size == 2
+    H2, Z2, s = split_buckets(H, Z, cols, lambda B: np.linalg.solve(Ad, B), rng)
+    assert s == 2 and H2.shape[1] == 6
+    np.testing.assert_allclose(H2.sum(axis=1), H.sum(axis=1))  # still a partition of the targets
+    assert set(np.unique(H2)) <= {0.0, 1.0}
+    np.testing.assert_allclose(Z2, np.linalg.solve(Ad, H2), atol=1e-12)
+    ub1 = bucket_upper_bounds(Z2, cand, A.diagonal(), 0.5)
+    g = exact_scores(np.linalg.inv(Ad), cand, targets, 0.5)
+    assert np.all(ub1 <= ub0 * (1 + 1e-12)) and np.all(ub1 >= g * (1 - 1e-12))
