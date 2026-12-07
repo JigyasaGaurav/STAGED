@@ -1,0 +1,17 @@
+# 065 neumann-ic (Codex round 12-07b idea 2, queue 150, subtree A, parent 061): apply the MIC(0) factors by a
+# truncated Neumann series (s terms, 2(s-1) sparse matvecs) instead of two sequential triangular solves.
+# Same harness/problems/seeds as 059/061 (block_cg, widths [], pool 64 cold-step columns, rtol 1e-9).
+# Hypotheses fixed before the run (agent doc 065):
+#   H1 (Codex) 3D 40^3 tau 0.1: some s in {2,4,8} has total (setup + solve) <= 0.85x MIC(0) in >= 2/3 seeds.
+#   H2 2D 65k tau 0.0035: best s is slower than MIC(0) (truncation loses the long-range smooth-mode coupling).
+#   H3 AMG still fastest at tau 0.0035 in both dims.  H4 true rel res <= 1e-8 everywhere.
+base: ../block-cg/_base.yaml
+widths: []
+preconds:
+  - {kind: jacobi}
+  - {kind: mic0, omega: 1.0}
+  - {kind: ic0_neumann, omega: 1.0, sweeps: 2, label: mic0_n2}
+  - {kind: ic0_neumann, omega: 1.0, sweeps: 4, label: mic0_n4}
+  - {kind: ic0_neumann, omega: 1.0, sweeps: 8, label: mic0_n8}
+  - {kind: amg, max_coarse: 10}
+output: {idea: neumann-ic, exp_name: d2s256_d3s40_tau0.1-0.0035_p64_jac-mic0-n248-amg}
