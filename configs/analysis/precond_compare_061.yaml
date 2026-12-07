@@ -1,0 +1,6 @@
+# 061 mic0: MIC(0) vs IC(0) / Jacobi / AMG, paired per seed, total = setup + solve wall.
+task: precond_compare
+target: mic0
+threshold: 1.0
+run_dirs:
+  - results/mic0/20261207/d2s256_d3s40_tau0.1-0.0035_p64_jacobi-ic0-mic0-amg
