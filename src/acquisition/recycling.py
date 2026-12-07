@@ -27,6 +27,9 @@ leave only the error the previous step could not see). Work is counted with the 
 Stall fallback (`stall_fallback: {max_iters: K}`, recycled_adaptive only): a warm step that is
 still unresolved after K iterations per column under its own M resumes under the last cold
 step's M (the hybrid's step-0 AMG hierarchy), so a near-tie cannot stall on Jacobi.
+Adaptive cap (`stall_fallback: {mult: c, floor: F}` instead of max_iters): K_t = max(F, c x the
+largest iters_max of the earlier warm steps that resolved without the fallback), so K follows
+the problem's own warm-step scale instead of a constant tuned on one problem (stall_cap).
 Adaptive polish (`adaptive_polish: {horizon, tol, margin, precond}`, recycled_adaptive only):
 decide online, at the first warm step, whether to polish the stored columns to tol (default
 winner_tol), from measured quantities only: this step's wall above the check floor (the saving
@@ -265,6 +268,28 @@ def polish_decision(
     return bool(remaining * saving > margin * cost), saving, float(cost)
 
 
+def stall_cap(sf: dict[str, Any], history: list[int]) -> int:
+    """Per-column iteration cap K for stage 1 of the stall fallback.
+
+    Fixed: sf = {max_iters: K}. Adaptive: sf = {mult: c, floor: F} gives
+    K = max(F, ceil(c * max(history))) where history holds iters_max of earlier warm steps that
+    resolved under their own M (K = F before any). The running max, not the median: about half
+    of warm steps need 0 iterations (the warm start alone certifies), so a median collapses to F.
+    """
+    if "max_iters" in sf:
+        if "mult" in sf or "floor" in sf:
+            raise ValueError("stall_fallback: give max_iters or mult/floor, not both")
+        k = int(sf["max_iters"])
+    else:
+        c, floor = float(sf.get("mult", 2.0)), int(sf.get("floor", 50))
+        if c <= 0:
+            raise ValueError("stall_fallback.mult must be > 0")
+        k = max(floor, int(np.ceil(c * max(history, default=0))))
+    if k < 1:
+        raise ValueError("stall_fallback cap must be >= 1")
+    return k
+
+
 class RecycledAdaptive:
     """Certified elimination per step, warm-started from recycled iterates."""
 
@@ -277,6 +302,7 @@ class RecycledAdaptive:
         self.M_cold: Preconditioner | None = None
         self.decided = True
         self.M_first: Preconditioner | None = None  # M of the last cold step (stall_fallback)
+        self.warm_iters: list[int] = []  # iters_max of resolved warm steps (adaptive stall cap)
 
     def _eliminate(
         self,
@@ -302,12 +328,12 @@ class RecycledAdaptive:
         Mf = self.M_first
         if sf is None or not info["warm"] or Mf is None or Mf.name == M.name:
             return eliminate(prob, cfg, work, X0, R0, M), 0.0
-        k = int(sf["max_iters"])
-        if k < 1:
-            raise ValueError("stall_fallback.max_iters must be >= 1")
+        k = stall_cap(sf, self.warm_iters)
         el = eliminate(prob, {**cfg, "max_iters": k}, work, X0, R0, M)
         info["stall_fallback"] = el.status == "cap_unresolved"
+        info["stall_cap"] = k
         if not info["stall_fallback"]:
+            self.warm_iters.append(int(el.iters.max()))
             return el, 0.0
         fw = WorkCounter()
         t = time.perf_counter()
@@ -331,6 +357,7 @@ class RecycledAdaptive:
         info.update(pinfo)
         if not info["warm"]:
             self.M_first = M
+            self.warm_iters = []  # new cold start: the warm-step scale starts over
         el, extra_equiv = self._eliminate(prob, cfg, work, X0, R0, M, info)
         X, R = el.X, el.R
         tol = cfg.get("cold_polish_tol")

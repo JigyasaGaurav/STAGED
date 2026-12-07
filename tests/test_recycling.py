@@ -11,6 +11,7 @@ from src.acquisition.recycling import (
     RecycledUniform,
     WoodburyDirect,
     sm_recycle,
+    stall_cap,
 )
 from src.acquisition.selectors import eliminate, select_adaptive, select_direct
 from src.solvers.pcg import WorkCounter
@@ -317,3 +318,39 @@ def test_stall_fallback_switches_to_cold_amg_and_keeps_exact_picks():
             assert s1.extra["iters_max"] > s1.extra["fallback_stage1_iters_max"]
         prob = prob.observe(best)
     assert n_fallback >= 1
+
+
+def test_stall_cap_fixed_and_adaptive():
+    """Fixed K passes through; adaptive K = max(floor, ceil(c * running max)), floor first."""
+    assert stall_cap({"max_iters": 200}, [5, 900]) == 200
+    assert stall_cap({"mult": 2.0, "floor": 50}, []) == 50
+    assert stall_cap({"mult": 2.0, "floor": 50}, [0, 4, 0]) == 50
+    assert stall_cap({"mult": 2.0, "floor": 50}, [0, 48, 4]) == 96
+    assert stall_cap({"mult": 1.5, "floor": 10}, [7]) == 11
+    for bad in ({"max_iters": 0}, {"mult": 0.0}, {"max_iters": 5, "mult": 2.0}):
+        with pytest.raises(ValueError):
+            stall_cap(bad, [])
+
+
+def test_adaptive_stall_cap_tracks_resolved_warm_steps():
+    """The cap logged at each warm step equals stall_cap of the earlier resolved warm steps'
+    iters_max; picks stay exact; a huge floor reproduces the plain hybrid's work."""
+    prob = small_problem(15, "grid", tau=0.01)
+    plain, ada, big = RecycledAdaptive(), RecycledAdaptive(), RecycledAdaptive()
+    pc = {"kind": "amg", "max_coarse": 10, "warm": {"kind": "jacobi"}}
+    base = {**ADAPT, "winner_tol": 1e-6, "precond": pc}
+    sf = {"mult": 1.0, "floor": 1}
+    acfg = {**base, "stall_fallback": sf}
+    bcfg = {**base, "stall_fallback": {"mult": 2.0, "floor": 10**6}}
+    hist: list[int] = []
+    for step in range(5):
+        best = int(prob.candidates[np.argmax(dense_scores(prob))])
+        s0, s1, s2 = plain(prob, base), ada(prob, acfg), big(prob, bcfg)
+        for s in (s0, s1, s2):
+            assert s.chosen == best and s.status == "certified", step
+        assert s2.work["matvecs"] == s0.work["matvecs"]
+        if step > 0:
+            assert s1.extra["stall_cap"] == stall_cap(sf, hist)
+            if not s1.extra["stall_fallback"]:
+                hist.append(s1.extra["iters_max"])
+        prob = prob.observe(best)
