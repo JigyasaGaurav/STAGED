@@ -59,6 +59,74 @@ class SSOR:
         return self.omega * (2.0 - self.omega) * z
 
 
+def ic0_factor(A: sp.csr_matrix) -> tuple[sp.csr_matrix, np.ndarray]:
+    """Zero-fill incomplete LDL': unit lower L with the pattern of tril(A, -1), D > 0. (059)
+
+    Row-oriented: for row i and each j < i in its pattern (ascending),
+        L_ij = (A_ij - sum_{k < j, k in pat(i) and pat(j)} L_ik D_k L_jk) / D_j,
+        D_i  = A_ii - sum_{k < i} L_ik^2 D_k.
+    Fill outside the pattern is dropped. For an SPD M-matrix (our s(L + tau I) + diag(obs))
+    the pivots stay positive (Meijerink & van der Vorst 1977); we check and raise otherwise.
+    Python loop over rows: O(n * deg^2) work, timed as setup by the caller.
+    """
+    A = sp.csr_matrix(A)
+    A.sort_indices()
+    n = A.shape[0]
+    rows: list[dict[int, float]] = []  # strictly-lower entries of L per row
+    D = np.empty(n)
+    ip, ix, dv = A.indptr, A.indices, A.data
+    for i in range(n):
+        cols, vals = ix[ip[i] : ip[i + 1]], dv[ip[i] : ip[i + 1]]
+        Li: dict[int, float] = {}
+        dii = 0.0
+        for j, a in zip(cols.tolist(), vals.tolist(), strict=True):
+            if j < i:
+                Lj = rows[j]
+                s = a
+                for k, lik in Li.items():  # k < j (ascending fill of Li)
+                    ljk = Lj.get(k)
+                    if ljk is not None:
+                        s -= lik * D[k] * ljk
+                Li[j] = s / D[j]
+            elif j == i:
+                dii = a
+        D[i] = dii - sum(v * v * D[k] for k, v in Li.items())
+        if not D[i] > 0.0:
+            raise np.linalg.LinAlgError(f"IC(0) pivot {D[i]} <= 0 at row {i}")
+        rows.append(Li)
+    indptr = np.zeros(n + 1, dtype=np.int64)
+    indptr[1:] = np.cumsum([len(r) + 1 for r in rows])
+    indices = np.empty(indptr[-1], dtype=np.int64)
+    data = np.empty(indptr[-1])
+    for i, r in enumerate(rows):
+        a, b = indptr[i], indptr[i + 1]
+        indices[a : b - 1] = list(r.keys())
+        data[a : b - 1] = list(r.values())
+        indices[b - 1], data[b - 1] = i, 1.0  # unit diagonal stored explicitly
+    L = sp.csr_matrix((data, indices, indptr), shape=(n, n))
+    return L, D
+
+
+class IC0:
+    """Zero-fill incomplete Cholesky M = L D L' (see `ic0_factor`), two triangular solves per apply.
+
+    Same apply cost structure as SSOR (two sparse triangular solves); its quality is the
+    textbook middle ground between Jacobi (drop everything) and a complete factor (keep all fill).
+    The certificate is untouched: it uses true residuals of A, never M.
+    """
+
+    name = "ic0"
+
+    def __init__(self, A: sp.csr_matrix) -> None:
+        self.L, self.D = ic0_factor(A)
+        self.LT = self.L.T.tocsr()
+
+    def apply(self, R: np.ndarray) -> np.ndarray:
+        y = spsolve_triangular(self.L, R, lower=True, unit_diagonal=True)  # (n, k)
+        y = y / self.D[:, None]
+        return spsolve_triangular(self.LT, y, lower=False, unit_diagonal=True)
+
+
 class AMG:
     """One smoothed-aggregation algebraic multigrid V-cycle (pyamg) as M^{-1}.
 
@@ -169,6 +237,8 @@ def build_preconditioner(
         return Jacobi(A)
     if kind == "ssor":
         return SSOR(A, float(cfg.get("omega", 1.0)))
+    if kind == "ic0":
+        return IC0(A)
     if kind == "amg":
         return AMG(A, int(cfg.get("max_coarse", 10)))
     if kind == "support":
