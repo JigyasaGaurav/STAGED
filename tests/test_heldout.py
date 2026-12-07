@@ -178,3 +178,75 @@ def test_fit_gp_rejects_singular_tau_probe():
     assert bad["nll"] == np.inf
     good = fit_gp(L, Y, 0.5, (1.0, 1.0, 0.5), fit_tau=True, maxiter=2000, restarts=2)
     assert np.isfinite(good["nll"]) and abs(good["tau"] / 0.5 - 1) < 0.5
+
+
+def test_season_scale_known_values():
+    from src.gp.heldout import season_scale
+
+    doy = np.array([0.0, 365.25 / 4, 365.25 / 2])
+    assert np.allclose(season_scale(doy, []), 1.0)
+    # log a^2 = 0.5 cos(w) + 0.2 sin(w): w = 0, pi/2, pi
+    assert np.allclose(season_scale(doy, [0.5, 0.2]), np.exp([0.5, 0.2, -0.5]))
+
+
+def test_scaled_neg_loglik_matches_scipy_with_missing():
+    rng = np.random.default_rng(2)
+    G = rng.standard_normal((4, 4))
+    C = G @ G.T + np.eye(4)
+    Y = rng.standard_normal((6, 4))
+    Y[1, 2] = Y[4, 0] = Y[4, 3] = np.nan
+    a2 = np.array([0.5, 1.0, 2.0, 3.0, 0.7, 1.3])
+    ref = 0.0
+    for y, a in zip(Y, a2, strict=True):
+        o = ~np.isnan(y)
+        ref -= multivariate_normal(
+            np.zeros(o.sum()), a * C[np.ix_(o, o)] + 0.3 * np.eye(o.sum())
+        ).logpdf(y[o])
+    assert np.isclose(neg_loglik(C, 0.3, Y, a2), ref)
+    assert np.isclose(neg_loglik(C, 0.3, Y, np.ones(6)), neg_loglik(C, 0.3, Y))
+
+
+def test_scaled_prediction_known_answer_and_unit_case():
+    from src.gp.heldout import predicted_mse_scaled
+
+    # C = [[2,1],[1,2]]/3, sigma2 1: weight on y0 is a2 C01 / (a2 C00 + 1) = a2/3 / (2 a2/3 + 1)
+    C = np.linalg.inv(np.array([[2.0, -1.0], [-1.0, 2.0]]))
+    Y = np.array([[5.0, 0.0], [np.nan, 1.0], [-10.0, 3.0]])
+    a2 = np.array([1.0, 2.0, 3.0])
+    pred = predict_targets(C, 1.0, np.array([0]), np.array([1]), Y, a2)
+    assert np.allclose(pred[:, 0], [1.0, 0.0, -10.0 * 1.0 / 3.0])  # a2 3: (1)/(2+1) = 1/3
+    unit = predict_targets(C, 1.0, np.array([0]), np.array([1]), Y, np.ones(3))
+    assert np.allclose(unit, predict_targets(C, 1.0, np.array([0]), np.array([1]), Y))
+    # predicted MSE: a2 C11 - a2^2 C10^2 / (a2 C00 + 1) + sigma2; a2 = 3 -> 2 - 1/3 + 1
+    pm = predicted_mse_scaled(C, 1.0, np.array([0]), np.array([1]), a2)
+    assert np.isclose(pm[2], 2.0 - 1.0 / 3.0 + 1.0)
+    # a2 = 1 matches the dense posterior-variance formula on a random problem
+    rng = np.random.default_rng(3)
+    G = rng.standard_normal((6, 6))
+    C6 = G @ G.T + np.eye(6)
+    o, t = np.array([0, 2, 5]), np.array([1, 4])
+    post = C6[np.ix_(t, t)] - C6[np.ix_(t, o)] @ np.linalg.solve(
+        C6[np.ix_(o, o)] + 0.4 * np.eye(3), C6[np.ix_(o, t)]
+    )
+    assert np.isclose(
+        predicted_mse_scaled(C6, 0.4, o, t, np.ones(1))[0], np.diag(post).mean() + 0.4
+    )
+
+
+def test_fit_gp_recovers_seasonal_amplitude():
+    from src.gp.heldout import fit_gp, season_scale
+
+    rng = np.random.default_rng(4)
+    m, days = 10, 1500
+    L = _chain_laplacian(m)
+    tau, s_true, coef = 0.5, 2.0, [0.6, -0.3]
+    C = np.linalg.inv(s_true * (L + tau * np.eye(m)))
+    doy = np.arange(days) % 365 + 1
+    a = np.sqrt(season_scale(doy, coef))
+    Y = a[:, None] * rng.multivariate_normal(np.zeros(m), C, size=days)
+    Y += np.sqrt(0.05) * rng.standard_normal((days, m))
+    fit = fit_gp(L, Y, tau, (1.0, 0.1), 0.0, restarts=3, maxiter=3000, doy=doy, harmonics=1)
+    assert np.allclose(fit["season"], coef, atol=0.08)
+    assert abs(fit["s"] / s_true - 1) < 0.1
+    flat = fit_gp(L, Y, tau, (1.0, 0.1), 0.0, restarts=3, maxiter=3000)
+    assert flat["season"] == [] and fit["nll"] < flat["nll"] - 50

@@ -58,6 +58,11 @@ def compare(cfg: dict[str, Any]) -> dict[str, Any]:
                 "ratio_splits": int(np.sum(ratio <= h_ratio)),
                 "greedy_vs_ref": vs_ref.tolist(), "greedy_vs_ref_mean": float(vs_ref.mean()),
             })  # fmt: skip
+            for sn in ("djf", "jja"):  # 139 season calibration (absent in pre-139 runs)
+                if all(f"cal_base_{sn}" in r for r in rk):
+                    cs = np.array([r[f"cal_base_{sn}"] for r in rk])  # (n_splits,)
+                    models[-1][f"cal_{sn}"] = cs.tolist()
+                    models[-1][f"cal_{sn}_splits"] = int(np.sum((cs >= lo) & (cs <= hi)))
     return {"reference": cfg["reference"], "models": models}
 
 
@@ -106,4 +111,15 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
             f"| {min(m['red_emp_over_pred']):.2f}-{max(m['red_emp_over_pred']):.2f} "
             f"({m['red_splits']}/{m['n_splits']}) |"
         )
+    seas = [m for m in res["models"] if "cal_djf" in m and "cal_jja" in m]
+    if seas:  # 139: base emp/pred per season (winter DJF, summer JJA)
+        lines += ["", "| model | k | base emp/pred DJF (in band) | base emp/pred JJA (in band) |",
+                  "|" + "---|" * 4]  # fmt: skip
+        for m in seas:
+            d, j = m["cal_djf"], m["cal_jja"]
+            lines.append(
+                f"| {m['model']} | {m['budget']} | {min(d):.2f}-{max(d):.2f} "
+                f"({m['cal_djf_splits']}/{m['n_splits']}) | {min(j):.2f}-{max(j):.2f} "
+                f"({m['cal_jja_splits']}/{m['n_splits']}) |"
+            )
     (out / "heldout_compare.md").write_text("\n".join(lines) + "\n")

@@ -12,9 +12,15 @@ mean at the targets given that day's measurements at the observed nodes:
   C = Q^{-1} + v_c 1 1'. In the joint (g-plus-offset f, c) the precision is an arrowhead
   (sparse Q plus one dense row/column), see `arrowhead_precision`, so sparse solvers still apply.
 - tau fit by ML instead of fixed.
+
+139 adds a seasonal amplitude: on day d the signal covariance is a_d^2 C with
+log a_d^2 = sum_h c_{2h-1} cos(2 pi h doy/365.25) + c_{2h} sin(2 pi h doy/365.25) (zero annual mean,
+so the overall level stays in s); the instrument noise sigma2 is not scaled. See `season_scale`.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 import numpy as np
 import scipy.linalg as sla
@@ -29,11 +35,52 @@ def monthly_climatology(Y: np.ndarray, months: np.ndarray) -> np.ndarray:
     return clim
 
 
-def neg_loglik(C: np.ndarray, sigma2: float, Y: np.ndarray) -> float:
+def season_scale(doy: np.ndarray, coef: np.ndarray | list[float]) -> np.ndarray:
+    """a_d^2 (days,) = exp(sum_h c_{2h-1} cos(2 pi h doy/365.25) + c_{2h} sin(...)) (139).
+
+    len(coef) = 2 x number of harmonics; empty coef gives all ones (no seasonality).
+    """
+    doy = np.asarray(doy, dtype=float)
+    logs = np.zeros(doy.shape)
+    for h in range(len(coef) // 2):
+        w = 2.0 * np.pi * (h + 1) * doy / 365.25
+        logs += coef[2 * h] * np.cos(w) + coef[2 * h + 1] * np.sin(w)
+    return np.exp(logs)
+
+
+def _neg_loglik_scaled(C: np.ndarray, sigma2: float, Y: np.ndarray, a2: np.ndarray) -> float:
+    """-log p(Y) for rows y_d ~ N(0, a2_d C + sigma2 I) on each row's observed entries (139).
+
+    Per missingness pattern one eigendecomposition C_pp = U diag(lam) U'; then each day's
+    covariance is U diag(a2_d lam + sigma2) U', so logdet and quadratic form are O(|p|) per day.
+    """
+    mask = ~np.isnan(Y)
+    pats, inv = np.unique(mask, axis=0, return_inverse=True)
+    total = 0.0
+    for p_i, pat in enumerate(pats):
+        idx = np.flatnonzero(pat)
+        if idx.size == 0:
+            continue
+        sel = inv.ravel() == p_i
+        lam, U = np.linalg.eigh(C[np.ix_(idx, idx)])  # (|idx|,), (|idx|, |idx|)
+        if lam[0] <= 0:
+            raise np.linalg.LinAlgError("signal covariance not positive definite")
+        Z = Y[sel][:, idx] @ U  # (r, |idx|) rotated observations
+        den = a2[sel][:, None] * lam[None, :] + sigma2  # (r, |idx|) per-day eigenvalues
+        total += 0.5 * float(
+            np.sum(np.log(den)) + sel.sum() * idx.size * np.log(2 * np.pi) + np.sum(Z**2 / den)
+        )
+    return total
+
+
+def neg_loglik(C: np.ndarray, sigma2: float, Y: np.ndarray, a2: np.ndarray | None = None) -> float:
     """-log p(Y) for rows y_d ~ N(0, C + sigma2 I) restricted to each row's observed entries.
 
     Rows with the same missingness pattern share one Cholesky factor. Y (days, m), NaN missing.
+    a2 (days,): optional per-day signal scale (139), covariance a2_d C + sigma2 I.
     """
+    if a2 is not None:
+        return _neg_loglik_scaled(C, sigma2, Y, np.asarray(a2, dtype=float))
     mask = ~np.isnan(Y)
     pats, inv = np.unique(mask, axis=0, return_inverse=True)
     total = 0.0
@@ -145,6 +192,8 @@ def fit_gp(
     maxiter: int = 400,
     restarts: int = 0,
     B: np.ndarray | None = None,
+    doy: np.ndarray | None = None,
+    harmonics: int = 0,
 ) -> dict[str, float]:
     """ML fit of the graph GP on training anomalies Y (days, m). -> dict(s, sigma2, tau, v_c, nll).
 
@@ -152,6 +201,10 @@ def fit_gp(
     then v_r if a regional membership B (m, r) is given (110: C += v_r B B').
     With both flags off and `L` = L + tau I, tau = 0, this is exactly the 043 fit.
     x0 holds the initial values in the same order.
+    harmonics > 0 (139, needs doy (days,) of Y's rows): 2 x harmonics seasonal coefficients
+    c_1.. (`season_scale`) are appended to the parameter vector on their RAW scale (they are
+    already logs); x0 does not include them, they start at 0 (constant amplitude). Output key
+    "season" holds the fitted list (empty when harmonics = 0).
     restarts > 0 re-runs Nelder-Mead from the best point with a wide simplex (+0.5 in each log
     parameter): x0 = 1 gives log 0, for which scipy's default simplex is only 0.00025 wide and the
     4-parameter fit stalls (045 synthetic test). restarts = 0 is the 043 behaviour.
@@ -160,12 +213,16 @@ def fit_gp(
     names += ["v_r"] if B is not None else []
     if len(x0) != len(names):
         raise ValueError(f"x0 needs {len(names)} values for {names}, got {len(x0)}")
+    n_log, n_seas = len(names), 2 * int(harmonics)
+    if n_seas and doy is None:
+        raise ValueError("seasonal fit needs doy for the rows of Y")
     m = L.shape[0]
     C1 = None if fit_tau else _sym_inv(L + tau * np.eye(m))  # (m, m) unit-scale covariance
     BB = None if B is None else B @ B.T  # (m, m) regional co-membership
 
-    def unpack(th: np.ndarray) -> dict[str, float]:
-        p = dict(zip(names, np.exp(th), strict=True))
+    def unpack(th: np.ndarray) -> dict[str, Any]:
+        p: dict[str, Any] = dict(zip(names, np.exp(th[:n_log]), strict=True))
+        p["season"] = [float(c) for c in th[n_log:]]
         p["sigma2"] = sigma2_floor + float(p["sigma2"])
         p.setdefault("tau", tau)
         p.setdefault("v_c", 0.0)
@@ -180,7 +237,8 @@ def fit_gp(
                 C = C + p["v_c"]
             if BB is not None:
                 C = C + p["v_r"] * BB
-            return neg_loglik(C, p["sigma2"], Y)
+            a2 = season_scale(doy, p["season"]) if n_seas else None
+            return neg_loglik(C, p["sigma2"], Y, a2)
         except (np.linalg.LinAlgError, sla.LinAlgError):
             # Nelder-Mead probes extreme log-parameters (s -> 0, v_c or tau^-1 -> 1e10) where
             # C + sigma2 I loses positive definiteness in floating point, or tau -> 0 where
@@ -188,10 +246,12 @@ def fit_gp(
             return np.inf
 
     opts = {"xatol": 1e-4, "fatol": 1e-3, "maxiter": maxiter}
-    res = minimize(f, np.log(np.asarray(x0, dtype=float)), method="Nelder-Mead", options=opts)
+    th0 = np.concatenate([np.log(np.asarray(x0, dtype=float)), np.zeros(n_seas)])
+    res = minimize(f, th0, method="Nelder-Mead", options=opts)
     n_iter = int(res.nit)
     for _ in range(restarts):
-        simplex = res.x + np.vstack([np.zeros(len(names)), 0.5 * np.eye(len(names))])
+        dim = n_log + n_seas
+        simplex = res.x + np.vstack([np.zeros(dim), 0.5 * np.eye(dim)])
         new = minimize(f, res.x, method="Nelder-Mead", options={**opts, "initial_simplex": simplex})
         n_iter += int(new.nit)
         improved = new.fun < res.fun - opts["fatol"]
@@ -199,16 +259,24 @@ def fit_gp(
             res = new
         if not improved:
             break
-    out = {k: float(v) for k, v in unpack(res.x).items()}
+    out: dict[str, Any] = {k: (v if k == "season" else float(v)) for k, v in unpack(res.x).items()}
     out.update(nll=float(res.fun), n_iter=n_iter, converged=bool(res.success))
     return out
 
 
 def predict_targets(
-    C: np.ndarray, sigma2: float, obs: np.ndarray, targets: np.ndarray, Y: np.ndarray
+    C: np.ndarray,
+    sigma2: float,
+    obs: np.ndarray,
+    targets: np.ndarray,
+    Y: np.ndarray,
+    a2: np.ndarray | None = None,
 ) -> np.ndarray:
     """Posterior means at targets for each day of Y (days, m), using that day's available
-    measurements at `obs` only. -> (days, |T|); prior mean 0 when nothing is observed."""
+    measurements at `obs` only. -> (days, |T|); prior mean 0 when nothing is observed.
+    a2 (days,): optional per-day signal scale (139); day d uses covariance a2_d C + sigma2 I."""
+    if a2 is not None:
+        return _predict_scaled(C, sigma2, obs, targets, Y, np.asarray(a2, dtype=float))
     out = np.zeros((Y.shape[0], targets.size))
     Yo = Y[:, obs]  # (days, |O|)
     mask = ~np.isnan(Yo)
@@ -224,11 +292,67 @@ def predict_targets(
     return out
 
 
+def _predict_scaled(
+    C: np.ndarray,
+    sigma2: float,
+    obs: np.ndarray,
+    targets: np.ndarray,
+    Y: np.ndarray,
+    a2: np.ndarray,
+) -> np.ndarray:
+    """`predict_targets` with day-specific covariance a2_d C + sigma2 I (139).
+
+    Per pattern C_oo = U diag(lam) U'; the kriging weights for day d are
+    U diag(a2_d / (a2_d lam + sigma2)) U' C_ot, applied in the rotated basis.
+    """
+    out = np.zeros((Y.shape[0], targets.size))
+    Yo = Y[:, obs]  # (days, |O|)
+    mask = ~np.isnan(Yo)
+    pats, inv = np.unique(mask, axis=0, return_inverse=True)
+    for p_i, pat in enumerate(pats):
+        o = obs[pat]
+        if o.size == 0:
+            continue
+        rows = inv.ravel() == p_i
+        lam, U = np.linalg.eigh(C[np.ix_(o, o)])  # (|o|,), (|o|, |o|)
+        Bm = U.T @ C[np.ix_(o, targets)]  # (|o|, |T|)
+        Z = Yo[rows][:, pat] @ U  # (r, |o|)
+        w = a2[rows][:, None] / (a2[rows][:, None] * lam[None, :] + sigma2)  # (r, |o|)
+        out[rows] = (Z * w) @ Bm
+    return out
+
+
+def predicted_mse_scaled(
+    C: np.ndarray, sigma2: float, obs: np.ndarray, targets: np.ndarray, a2: np.ndarray
+) -> np.ndarray:
+    """Model-predicted MSE at the targets per day (days,) when all of `obs` is measured (139):
+    mean_t [a2 C_tt - a2^2 C_to (a2 C_oo + sigma2 I)^{-1} C_ot] + sigma2.
+    With a2 = 1 this is the 043 `pred_mse` of the plain model."""
+    a2 = np.asarray(a2, dtype=float)
+    ctt = np.diag(C)[targets]  # (|T|,)
+    if obs.size == 0:
+        return a2 * ctt.mean() + sigma2
+    lam, U = np.linalg.eigh(C[np.ix_(obs, obs)])
+    B2 = (U.T @ C[np.ix_(obs, targets)]) ** 2  # (|O|, |T|)
+    red = (a2[:, None] ** 2 / (a2[:, None] * lam[None, :] + sigma2)) @ B2.sum(axis=1)  # (days,)
+    return a2 * ctt.mean() - red / targets.size + sigma2
+
+
 def design_mse(
-    C: np.ndarray, sigma2: float, obs: np.ndarray, targets: np.ndarray, Y: np.ndarray
+    C: np.ndarray,
+    sigma2: float,
+    obs: np.ndarray,
+    targets: np.ndarray,
+    Y: np.ndarray,
+    a2: np.ndarray | None = None,
+    days: np.ndarray | None = None,
 ) -> float:
-    """Mean squared error of target predictions over all available (day, target) entries."""
-    pred = predict_targets(C, sigma2, obs, targets, Y)  # (days, |T|)
+    """Mean squared error of target predictions over all available (day, target) entries.
+    a2: optional per-day signal scale (139); days: optional boolean (days,) row subset."""
+    if days is not None:
+        Y = Y[days]
+        a2 = None if a2 is None else np.asarray(a2)[days]
+    pred = predict_targets(C, sigma2, obs, targets, Y, a2)  # (days, |T|)
     truth = Y[:, targets]
     ok = ~np.isnan(truth)
     return float(np.mean((truth[ok] - pred[ok]) ** 2))

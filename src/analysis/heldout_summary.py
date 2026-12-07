@@ -44,6 +44,9 @@ def per_split(recs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "pred_mse_base": base["pred_mse"],
                 "ratio_greedy_random_train": float(g["mse_train"]
                                                    / np.mean([r["mse_train"] for r in rnd])),
+                # 139: per-season base calibration, only for runs that logged season fields
+                **{f"cal_base_{sn}": base[f"mse_test_{sn}"] / base[f"pred_mse_{sn}"]
+                   for sn in ("djf", "jja") if f"mse_test_{sn}" in base},
             })  # fmt: skip
     return out
 
