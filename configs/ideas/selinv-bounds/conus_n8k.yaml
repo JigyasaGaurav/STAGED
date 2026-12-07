@@ -1,0 +1,15 @@
+# 069 selinv-bounds (queue 157, Codex 12-07c idea 2, subtree D/M, parent 042): all-target cold step on a CONUS
+# station subsample by selected inversion (Takahashi) + shifted-diagonal bounds vs direct per-candidate solves.
+# Hypotheses fixed in agent doc 069 before runs. Data: GHCN station list (NOAA/NCEI, public domain), never committed.
+task: selinv_screen
+seeds: [3407, 3408, 3409]
+output: {root: results, idea: selinv-bounds, exp_name: conus_n8192_tau0.0035_all_p4096_h0.1}
+nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}
+selinv: {h_frac: 0.1, fp_margin: 1.0e-8, batch: 256}
+problem:
+  graph: {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, id_prefix: US, box: [24.5, 49.5, -125.0, -66.5],
+          projection: sphere, min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local,
+          max_nodes: 8192, subsample_seed: 0}
+  gp: {tau: 0.0035, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 4096}
+  targets: {kind: all}

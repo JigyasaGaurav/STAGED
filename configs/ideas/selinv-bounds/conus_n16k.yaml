@@ -1,0 +1,4 @@
+# 069 selinv-bounds: larger instance (n 16384, pool 4096) for the size trend (pilot dense C storage ~2.1 GB).
+base: conus_n8k.yaml
+output: {exp_name: conus_n16384_tau0.0035_all_p4096_h0.1}
+problem: {graph: {max_nodes: 16384}}
