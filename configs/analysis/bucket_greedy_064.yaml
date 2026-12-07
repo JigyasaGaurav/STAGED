@@ -1,0 +1,7 @@
+# 064 adaptive-buckets: per-seed totals over 20 greedy steps (fixed k 128 vs top-64 splits vs doubling).
+task: bucket_screen_summary
+mode: greedy
+run_dirs:
+  - results/adaptive-buckets/20261207/conus_n65k_tau0.1_all_p4096_k128_fixed_steps20
+  - results/adaptive-buckets/20261207/conus_n65k_tau0.1_all_p4096_k128_top64_trig0.05_kmax1024_steps20
+  - results/adaptive-buckets/20261207/conus_n65k_tau0.1_all_p4096_k128_double_trig0.05_kmax1024_steps20
