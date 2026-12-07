@@ -1,0 +1,5 @@
+# 071 shard: n 65,536 (069's 0.70x cold-step point; dense pilot C storage relies on lazily touched pages).
+# Same hypotheses as conus_n8k.yaml; ~4 min per seed (069: direct 15 s, selinv 11 s per cold step).
+base: conus_n8k.yaml
+output: {exp_name: conus_n65536_tau0.0035_all_p4096_h0.1_steps10}
+problem: {graph: {max_nodes: 65536}}
