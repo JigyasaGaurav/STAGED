@@ -1,0 +1,7 @@
+# 059 ic0: IC(0) vs Jacobi / AMG / best other, paired per seed, total = setup + solve wall.
+# H1 threshold 0.85 (3D 40^3 tau 0.1, >= 2/3 seeds); see configs/ideas/ic0/main.yaml for H2-H4.
+task: precond_compare
+target: ic0
+threshold: 0.85
+run_dirs:
+  - results/ic0/20261207/d2s256_d3s40_tau0.1-0.0035_p64_jacobi-ic0-amg
