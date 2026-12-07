@@ -1,0 +1,6 @@
+# 110 regional-modes: tau ML + 3 regional offsets on panel MN fit 2022 / test 2023 (047 panel).
+base: ../heldout-temps/mn.yaml
+taus: [0.1]
+model: {common_mode: false, fit_tau: true, restarts: 3, maxiter: 2000, regions: {r: 3, seed: 0}, v_r0: 1.0}
+panel: {state: MN, train: ["2022-01-01", "2022-12-31"], test: ["2023-01-01", "2023-12-31"]}
+output: {root: results, idea: regional-modes, exp_name: mn2223_MN_fit2022_test2023_tauML_init0.1_regions3}

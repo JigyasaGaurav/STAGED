@@ -1,0 +1,7 @@
+# 058 regional-modes: warm start. mn2223_tauml_r6 (cold start) drifted to tau 1.5e-40 with nll 112050.5,
+# worse than the nested tau-ML model (106215.8), i.e. an optimizer failure. Start at the 047 tau-ML optimum
+# (s 0.10513, sigma2 - floor 3.87, tau 0.00291) plus v_r0 1.
+base: mn2223_tauml_r6.yaml
+taus: [0.00291]
+fit_x0: [0.10513, 3.87]
+output: {exp_name: mn2223_MN_fit2022_test2023_tauML_warm_regions6}

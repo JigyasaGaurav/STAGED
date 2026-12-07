@@ -1,0 +1,6 @@
+# 058 regional-modes: warm start at the 047 IA tau-ML optimum (s 0.13324, sigma2 - floor 2.665, tau 0.00313)
+# plus v_r0 1; the cold-start r3 fit wandered near tau -> 0 (crash before the guard, slow after it).
+base: ia2324_tauml_r3.yaml
+taus: [0.00313]
+fit_x0: [0.13324, 2.665]
+output: {exp_name: ia2324_IA_fit2023_test2024_tauML_warm_regions3}

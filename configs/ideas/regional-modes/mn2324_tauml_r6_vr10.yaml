@@ -1,0 +1,5 @@
+# 058 regional-modes: init check. Same as mn2324_tauml_r6.yaml but v_r starts at 10 C^2 (half the
+# 045 common-mode variance) to rule out a local optimum at v_r -> 0.
+base: mn2324_tauml_r6.yaml
+model: {v_r0: 10.0}
+output: {exp_name: mn2324_MN_fit2023_test2024_tauML_init0.1_regions6_vr0-10}

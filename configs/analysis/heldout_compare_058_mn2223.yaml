@@ -1,0 +1,14 @@
+# 058 regional-modes (queue 110): tau ML vs tau ML + 3/6 regional offsets, panel mn2223.
+# Hypotheses (checkpoint 2026-12-07 01:20, before runs): H1 MN2324 base emp/pred in band >= 4/5;
+# H2 nll -10 on all panels and greedy k10 MSE <= 0.98x tau ML on >= 2/3; H3 MN2324 greedy/random <= 0.90 >= 3/5.
+task: heldout_compare
+cal_band: [0.8, 1.25]
+red_factor: 2.0
+h_ratio: 0.90
+reference: tau ML
+out_dir: results/regional-modes/20261207/mn2223_MN_fit2022_test2023_tauML_warm_regions6
+runs:
+  - {label: tau ML, run_dir: results/heldout-robustness/20261206/mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20, tau: 0.1}
+  - {label: tau ML + 3 regions, run_dir: results/regional-modes/20261207/mn2223_MN_fit2022_test2023_tauML_init0.1_regions3, tau: 0.1}
+  - {label: tau ML + 6 regions (cold, failed fit), run_dir: results/regional-modes/20261207/mn2223_MN_fit2022_test2023_tauML_init0.1_regions6_r1, tau: 0.1}
+  - {label: tau ML + 6 regions (warm), run_dir: results/regional-modes/20261207/mn2223_MN_fit2022_test2023_tauML_warm_regions6, tau: 0.00291}
