@@ -15,6 +15,18 @@ from src.utils.config import load_config
 from src.utils.io import make_run_dir
 
 
+def _selinv_screen(cfg, run_dir):
+    from src.experiments.selinv_screen import run
+
+    run(cfg, run_dir)
+
+
+def _selinv_summary(cfg, run_dir):
+    from src.analysis.selinv_summary import run
+
+    run(cfg, run_dir)
+
+
 def _acquire(cfg, run_dir):
     from src.experiments.acquire import run
 
@@ -77,6 +89,8 @@ def _edge_profile(cfg, run_dir):
 
 TASKS = {
     "acquire": _acquire,
+    "selinv_screen": _selinv_screen,
+    "selinv_summary": _selinv_summary,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
@@ -89,6 +103,7 @@ TASKS = {
 }
 ANALYSIS_TASKS = {
     "summarize",
+    "selinv_summary",
     "compare",
     "crossover",
     "sweep_slopes",
