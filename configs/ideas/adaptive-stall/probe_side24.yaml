@@ -1,0 +1,7 @@
+base: refine_base.yaml
+seeds: [3407]
+greedy_steps: 3
+direct: {steps: [0, 2], fallback: woodbury_nd}
+output: {exp_name: probe_side24_tau0.0035_p64_k3_ad}
+sweep:
+  graph.side: [24]

@@ -1,0 +1,8 @@
+# 054: paired wall_seconds ratio rec_rr_hyb_ad4f100 / rec_rr_hyb_sf200, summed over the greedy batch (steps null).
+base: ../../../analysis/compare.yaml
+run_dirs: [results/adaptive-stall/20261206/refine_side48_tau0.0035_p64_k10_ad, results/adaptive-stall/20261206/refine_side64_tau0.0035_p64_k10_ad, results/adaptive-stall/20261206/retime_side64_tau0.0035_p256_k10_ad]
+method_a: rec_rr_hyb_ad4f100
+method_b: rec_rr_hyb_sf200
+metric: wall_seconds
+sum_steps: true
+steps: null
