@@ -1,6 +1,9 @@
 """Self-contained HTML template for the discovery-tree page.
 
 The CSS and vanilla JS live in `assets/` and are inlined, so the page needs no network.
+Layout: a compact header over a full-height workspace. The tree pane and the side panel
+share the workspace through a draggable splitter; the panel holds the idea details,
+the loop timeline and the daily summary as tabs, so no card ever overlaps another.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ def html_page(state: dict[str, Any]) -> str:
     title = html.escape(f"{state['project']} discovery tree")
     css = (_ASSETS / "page.css").read_text()
     js = (_ASSETS / "page.js").read_text()
+    body = (_ASSETS / "body.html").read_text()
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -38,28 +42,7 @@ def html_page(state: dict[str, Any]) -> str:
 <style>{css}</style>
 </head>
 <body>
-<header>
-<h1><span id="pname"></span> discovery tree</h1>
-<div class="meta"><span>generated <b id="gen"></b></span><span><b id="days"></b></span>
-<span>loop step <b id="step"></b></span><span id="counts"></span></div>
-</header>
-<main>
-<section class="card">
-<div class="treebar"><h2>Idea tree</h2><div class="zoom">
-<button id="zin" aria-label="Zoom in">+</button>
-<button id="zout" aria-label="Zoom out">&minus;</button>
-<button id="zreset">reset</button></div></div>
-<div id="treewrap"><svg id="tree" role="img" aria-label="Idea tree"></svg></div>
-<div class="legend" id="legend" style="margin-top:8px"></div>
-</section>
-<aside class="card" id="panel" aria-live="polite"><div id="pbody"></div></aside>
-<div class="lower">
-<section class="card"><h2>Loop timeline</h2><ol class="log" id="log"></ol></section>
-<section class="card"><h2>Latest daily summary <span class="muted" id="dname"></span></h2>
-<div id="daily"></div></section>
-</div>
-</main>
-<script type="application/json" id="state">{_json_for_script(state)}</script>
+{body}<script type="application/json" id="state">{_json_for_script(state)}</script>
 <script>{js}</script>
 </body>
 </html>

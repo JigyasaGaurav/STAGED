@@ -128,9 +128,18 @@ def test_page_is_self_contained_and_lists_every_node(tmp_path):
     assert ("001-root", "002-child") in edges and ("002-child", "q1") in edges
 
     class P(HTMLParser):
-        pass
+        ids: set[str] = set()
 
-    P().feed(page)
+        def handle_starttag(self, tag, attrs):
+            self.ids.update(v for k, v in attrs if k == "id" and v)
+
+    p = P()
+    p.feed(page)
+    # One workspace: tree pane, splitter and a tabbed side panel (timeline and daily live
+    # in tabs, so no card can overlap the details panel).
+    assert {"work", "treepane", "tree", "mini", "search", "splitter", "panel"} <= p.ids
+    assert {"pane-idea", "pane-log", "pane-daily", "pbody", "log", "daily"} <= p.ids
+    assert "{body}" not in page
 
 
 def test_markdown_escapes_and_drops_unsafe_links():

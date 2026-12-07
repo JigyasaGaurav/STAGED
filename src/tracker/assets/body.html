@@ -1,0 +1,50 @@
+<header>
+<h1><span id="pname"></span> discovery tree</h1>
+<div class="meta"><span>generated <b id="gen"></b></span><span><b id="days"></b></span>
+<span>loop step <b id="step"></b></span><span id="counts"></span></div>
+</header>
+<main class="work" id="work">
+<section class="treepane" id="treepane" aria-label="Idea tree">
+<div class="toolbar">
+<input id="search" type="search" placeholder="Find idea (/)" aria-label="Find an idea by id or title"
+ autocomplete="off" spellcheck="false">
+<span class="hits muted" id="hits" aria-live="polite"></span>
+<span class="grow"></span>
+<button id="tqueued" aria-pressed="false" title="Show or hide queued ideas">queued</button>
+<button id="texpand" title="Expand every collapsed branch">expand all</button>
+<span class="group" role="group" aria-label="Zoom">
+<button id="zout" aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
+<button id="zlevel" aria-label="Reset zoom to 100%" title="Reset zoom to 100%">100%</button>
+<button id="zin" aria-label="Zoom in" title="Zoom in (+)">+</button></span>
+<button id="zfit" title="Fit the whole tree (0)">fit</button>
+<button id="zsel" title="Center the selected idea (c)">center</button>
+<button id="tfull" aria-pressed="false" title="Full screen (f)">full screen</button>
+<button id="tpanel" aria-pressed="true" title="Show or hide the side panel (p)">panel</button>
+</div>
+<div class="canvas" id="canvas">
+<svg id="tree" role="application" aria-label="Idea tree. Arrow keys move between ideas, plus and minus zoom."
+ tabindex="0"></svg>
+<div class="legend" id="legend"></div>
+<svg id="mini" aria-hidden="true"></svg>
+<div class="hint muted" id="hint">drag to pan · scroll or pinch to zoom · arrow keys to move</div>
+</div>
+</section>
+<div class="splitter" id="splitter" role="separator" tabindex="0" aria-label="Resize side panel"
+ aria-orientation="vertical" title="Drag to resize, double-click to reset"></div>
+<aside class="panel" id="panel">
+<div class="tabs" role="tablist">
+<button role="tab" id="tab-idea" aria-controls="pane-idea" aria-selected="true">Idea</button>
+<button role="tab" id="tab-log" aria-controls="pane-log" aria-selected="false">Timeline</button>
+<button role="tab" id="tab-daily" aria-controls="pane-daily" aria-selected="false">Daily summary</button>
+<span class="grow"></span>
+<button id="pwide" class="icon" title="Widen or narrow the panel" aria-label="Widen panel">&#8596;</button>
+<button id="pclose" class="icon" title="Hide panel (Esc)" aria-label="Hide panel">&times;</button>
+</div>
+<div class="pscroll" id="pscroll">
+<div role="tabpanel" id="pane-idea" aria-labelledby="tab-idea"><div id="pbody" aria-live="polite"></div></div>
+<div role="tabpanel" id="pane-log" aria-labelledby="tab-log" hidden><ol class="log" id="log"></ol></div>
+<div role="tabpanel" id="pane-daily" aria-labelledby="tab-daily" hidden>
+<div class="muted" id="dname"></div><div id="daily"></div></div>
+</div>
+</aside>
+</main>
