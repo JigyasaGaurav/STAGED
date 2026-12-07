@@ -50,7 +50,7 @@ class Selection:
 # nonzero of A once, about the cost of one matvec.
 # Work of one preconditioner apply in fine-level matvec equivalents. amg: pyamg's measured
 # V-cycle complexity is 2.9-3.1 on the 3D grids side 12-32 (022), so count 3.
-PRECOND_MATVEC_COST = {"none": 0.0, "jacobi": 0.0, "ssor": 1.0, "amg": 3.0}
+PRECOND_MATVEC_COST = {"none": 0.0, "jacobi": 0.0, "ssor": 1.0, "amg": 3.0, "ic0": 1.0, "mic0": 1.0}
 
 
 def _with_equiv(work: WorkCounter, precond_kind: str) -> dict[str, float]:
