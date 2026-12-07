@@ -1,0 +1,7 @@
+# 065 neumann-ic: each truncated-Neumann MIC variant vs the others, paired per seed (total = setup + solve wall).
+# H1 threshold 0.85 vs mic0 (3D tau 0.1).
+task: precond_compare
+target: mic0_n4
+threshold: 0.85
+run_dirs:
+  - results/neumann-ic/20261207/d2s256_d3s40_tau0.1-0.0035_p64_jac-mic0-n248-amg
