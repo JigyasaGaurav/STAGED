@@ -1,0 +1,2 @@
+base: _base.yaml
+output: {exp_name: d2s256_d3s40_tau0.1-0.0035_p64_b4-16}

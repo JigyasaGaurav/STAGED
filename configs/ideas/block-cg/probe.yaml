@@ -1,0 +1,6 @@
+# Timing probe: one seed, 2D side 128, both tau.
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: probe_d2_side128}
+problems:
+  - {name: d2_side128_tau0.0035, graph: {side: 128}, gp: {tau: 0.0035}}
