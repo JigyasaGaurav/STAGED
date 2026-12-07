@@ -1,0 +1,33 @@
+# 056 station-recycle (queue 132, subtrees B x C, parent 055): does the repeated-solve regime, where
+# recycled certified PCG beat Woodbury + ND on grids (017: 0.25-0.45 at tau 0.1; 054: 0.597 refined at
+# tau 0.0035), survive on the real CONUS station graph (055: local, METIS flops 0.23x a grid; direct
+# wins a single solve 2.9-17x)? 10 greedy steps, pool 256, all targets.
+# Woodbury and the referee use SuperLU MMD_AT_PLUS_A (ND_GRID needs a grid; METIS is not on this lineage).
+# Hypotheses fixed before the sweep (agent doc 056):
+#   H1 tau 0.1: hybrid ad4f100 / Woodbury summed wall <= 0.8 in >= 3/5 seeds.
+#   H2 tau 0.0035: hybrid ad4f100 / Woodbury summed wall <= 1.0 in >= 3/5 seeds.
+#   H3 every pick certified and equal to the referee's (steps 0 and 9 direct, others Woodbury).
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 10
+save_traces: false
+output: {root: results, idea: station-recycle, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, id_prefix: US, box: [24.5, 49.5, -125.0, -66.5],
+          projection: sphere, min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local,
+          max_nodes: 65536, subsample_seed: 0}
+  gp: {tau: 0.1, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+direct: {name: direct_mmd, ordering: MMD_AT_PLUS_A, batch: 256, steps: [0, 9], fallback: woodbury_mmd}
+methods:
+  - {name: rec_rr, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_rr_amg_frz, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, freeze: true}}
+  - {name: rec_rr_hyb_ad4f100, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}, stall_fallback: {mult: 4.0, floor: 100}}
+  - {name: woodbury_mmd, type: woodbury_direct, ordering: MMD_AT_PLUS_A, batch: 256}

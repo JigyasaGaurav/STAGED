@@ -1,0 +1,2 @@
+base: _base.yaml
+output: {exp_name: conus_n65k_tau0.1_p256_k10}
