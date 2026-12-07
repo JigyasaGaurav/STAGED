@@ -1,0 +1,7 @@
+# Paired per-seed wall ratios for 063 (MIC(0)/IC(0) on the CONUS station graph).
+task: method_ratio_summary
+run_dirs:
+  - results/mic0-stations/20261207/conus_n65k_k8_local_tau0.1-0.0035_p64_jac-ic0-mic0-amg_r1
+methods: [cert_mic0_rcm, cert_mic0, cert_ic0_rcm, cert_amg, cert_jacobi]
+references: [metis_ref, cert_jacobi, cert_mic0]
+win_threshold: {metis_ref: 1.0, cert_jacobi: 0.7, cert_mic0: 0.9}   # H3 / H1 / H2
