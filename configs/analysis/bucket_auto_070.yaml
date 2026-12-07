@@ -1,0 +1,7 @@
+# 070 auto-buckets: per-run-dir fixed-k table + PDF and auto-vs-oracle table (bucket_auto_summary.md).
+task: bucket_screen_summary
+run_dirs:
+  - results/auto-buckets/20261207/conus_n65k_tau0.1_all_p256-4096_auto
+  - results/auto-buckets/20261207/conus_n65k_tau0.1_region_p256-4096_auto
+  - results/auto-buckets/20261207/conus_n65k_tau0.0035_all_p256-4096_auto
+  - results/auto-buckets/20261207/conus_n65k_tau0.0035_region_p256-4096_auto

@@ -1,0 +1,21 @@
+# 070 auto-buckets (queue 145, subtree S, parent 060). Choose the bucket count k from a pilot:
+# solve m0 random pool columns exactly (they stay as evaluated candidates), estimate each
+# pilot's N_eff and inflation 1 + N_eff/k, predict the pruned fraction, and screen only if the
+# predicted cost is low enough. Same problem, seeds and fixed-k grid as 060 (oracle in-run).
+# Hypotheses fixed before the run (agent doc 070):
+#   H1 rule predict8: rhs ratio (pilot + k + evaluated) / pool <= 1.05 in every
+#      (tau, targets, pool, seed) of the 060 grid (36 pairs).
+#   H2 in cells where the best fixed k gives mean rhs ratio <= 0.5, predict8 is within 1.5x of
+#      that oracle in >= 2/3 seeds of every such cell.
+#   H3 zero bound violations and exact picks for every rule.
+#   H4 (added after the probe showed pilot_max skips tau 0.1 all, P 1024): rule lognorm16
+#      meets H1 in >= 33/36 pairs and H2 in every winning cell.
+base: ../bucket-screen/main.yaml
+output: {idea: auto-buckets, exp_name: conus_n65k_tau0.1-0.0035_all-region_p256-4096_auto}
+screen:
+  auto:
+    - {name: predict8, kind: predict, pilot: 8, k_min: 16, cap_div: 8, margin: 0.8}
+    - {name: predict16, kind: predict, pilot: 16, k_min: 16, cap_div: 8, margin: 0.8}
+    - {name: lognorm8, kind: predict, ref: lognormal, pilot: 8, k_min: 16, cap_div: 8, margin: 0.8}
+    - {name: lognorm16, kind: predict, ref: lognormal, pilot: 16, k_min: 16, cap_div: 8, margin: 0.8}
+    - {name: neff8, kind: neff, pilot: 8, c: 1.0, k_min: 16, cap_div: 8}

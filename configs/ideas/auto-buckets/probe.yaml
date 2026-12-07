@@ -1,0 +1,8 @@
+# One-seed timing probe for 070 (pools 256/1024 only, two fixed k).
+base: main.yaml
+seeds: [3407]
+output: {exp_name: probe2_conus_n65k_tau0.1_all_p256-1024}
+screen: {pool_sizes: [256, 1024], buckets: [16, 64]}
+sweep:
+  gp.tau: [0.1]
+  targets.kind: [all]
