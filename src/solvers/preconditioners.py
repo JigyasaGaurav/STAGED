@@ -135,18 +135,66 @@ def ic0_factor(A: sp.csr_matrix) -> tuple[sp.csr_matrix, np.ndarray]:
     return L, D
 
 
+def mic0_factor(A: sp.csr_matrix, omega: float = 1.0) -> tuple[sp.csr_matrix, np.ndarray]:
+    """Relaxed modified IC(0) (Gustafsson 1978): zero fill, dropped fill moved to the diagonal.
+    (061)
+
+    Right-looking: eliminating k updates a_ij -= L_ik D_k L_jk for i, j > k in pat(k). An update
+    at a position outside pat(A) is dropped and, scaled by omega, subtracted from both a_ii and
+    a_jj. omega = 1 (MIC) gives L D L' 1 = A 1 (row sums kept); omega = 0 is plain IC(0).
+    Pivots can shrink; we raise if one is <= 0.
+    """
+    A = sp.csr_matrix(A)
+    A.sort_indices()
+    n = A.shape[0]
+    low = sp.tril(A, -1).tocsc()
+    low.sort_indices()
+    cols: list[dict[int, float]] = [
+        dict(zip(low.indices[low.indptr[k] : low.indptr[k + 1]].tolist(),
+                 low.data[low.indptr[k] : low.indptr[k + 1]].tolist(), strict=True))
+        for k in range(n)
+    ]  # fmt: skip
+    d = A.diagonal().astype(float).copy()  # (n,) running pivots
+    for k in range(n):
+        dk = d[k]
+        if not dk > 0.0:
+            raise np.linalg.LinAlgError(f"MIC(0) pivot {dk} <= 0 at row {k}")
+        ent = sorted(cols[k].items())  # rows i > k
+        lk = [(i, a / dk) for i, a in ent]
+        for p, (i, li) in enumerate(lk):
+            d[i] -= li * dk * li
+            for j, lj in lk[:p]:  # k < j < i
+                upd = li * dk * lj
+                cj = cols[j]
+                if i in cj:
+                    cj[i] -= upd
+                elif omega != 0.0:  # dropped fill at (i, j): compensate both diagonals
+                    d[i] -= omega * upd
+                    d[j] -= omega * upd
+        cols[k] = dict(lk)
+    r = [i for k in range(n) for i in cols[k]] + list(range(n))
+    c = [k for k in range(n) for _ in cols[k]] + list(range(n))
+    v = [x for k in range(n) for x in cols[k].values()] + [1.0] * n
+    return sp.csr_matrix((v, (r, c)), shape=(n, n)), d
+
+
 class IC0:
     """Zero-fill incomplete Cholesky M = L D L' (see `ic0_factor`), two triangular solves per apply.
 
     Same apply cost structure as SSOR (two sparse triangular solves); its quality is the
     textbook middle ground between Jacobi (drop everything) and a complete factor (keep all fill).
     The certificate is untouched: it uses true residuals of A, never M.
+    omega > 0 selects the relaxed modified variant (`mic0_factor`, name "mic0").
     """
 
     name = "ic0"
 
-    def __init__(self, A: sp.csr_matrix) -> None:
-        self.L, self.D = ic0_factor(A)
+    def __init__(self, A: sp.csr_matrix, omega: float = 0.0) -> None:
+        if omega == 0.0:
+            self.L, self.D = ic0_factor(A)
+        else:
+            self.L, self.D = mic0_factor(A, omega)
+            self.name = "mic0"
         self.LT = self.L.T.tocsr()
 
     def apply(self, R: np.ndarray) -> np.ndarray:
@@ -193,6 +241,8 @@ def build_preconditioner(cfg: dict[str, Any], A: sp.csr_matrix) -> Preconditione
         return ConstantCoarse(A, balancing=kind == "jacobi_bnn")
     if kind == "ic0":
         return IC0(A)
+    if kind == "mic0":
+        return IC0(A, float(cfg.get("omega", 1.0)))
     if kind == "amg":
         return AMG(A, int(cfg.get("max_coarse", 10)))
     raise ValueError(f"unknown preconditioner: {kind}")
