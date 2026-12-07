@@ -27,17 +27,24 @@ from src.solvers.selinv import ldl_natural, selected_inverse_diag, selinv_flops,
 from src.utils.io import append_jsonl, seed_everything, write_json
 
 
-def _exact_scores(lu: Any, cand: np.ndarray, sigma2: float, batch: int) -> np.ndarray:
-    """g_i = ||A^{-1} e_i||^2 / (sigma2 + (A^{-1})_ii) for cand (in the permuted order)."""
+def exact_qd(lu: Any, cand: np.ndarray, batch: int) -> tuple[np.ndarray, np.ndarray]:
+    """q_i = ||A^{-1} e_i||^2 and d_i = (A^{-1})_ii for cand (m,), solving in batches."""
     n = lu.shape[0]
-    out = np.empty(cand.size)
+    q, d = np.empty(cand.size), np.empty(cand.size)
     for s in range(0, cand.size, batch):
         c = cand[s : s + batch]
         E = np.zeros((n, c.size))
         E[c, np.arange(c.size)] = 1.0
         X = lu.solve(E)  # (n, b)
-        out[s : s + c.size] = np.sum(X**2, axis=0) / (sigma2 + X[c, np.arange(c.size)])
-    return out
+        q[s : s + c.size] = np.sum(X**2, axis=0)
+        d[s : s + c.size] = X[c, np.arange(c.size)]
+    return q, d
+
+
+def _exact_scores(lu: Any, cand: np.ndarray, sigma2: float, batch: int) -> np.ndarray:
+    """g_i = ||A^{-1} e_i||^2 / (sigma2 + (A^{-1})_ii) for cand (in the permuted order)."""
+    q, d = exact_qd(lu, cand, batch)
+    return q / (sigma2 + d)
 
 
 def run(cfg: dict[str, Any], run_dir: Path) -> None:

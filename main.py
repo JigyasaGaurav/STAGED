@@ -15,6 +15,12 @@ from src.utils.config import load_config
 from src.utils.io import make_run_dir
 
 
+def _selinv_greedy(cfg, run_dir):
+    from src.experiments.selinv_greedy import run
+
+    run(cfg, run_dir)
+
+
 def _selinv_screen(cfg, run_dir):
     from src.experiments.selinv_screen import run
 
@@ -90,6 +96,7 @@ def _edge_profile(cfg, run_dir):
 TASKS = {
     "acquire": _acquire,
     "selinv_screen": _selinv_screen,
+    "selinv_greedy": _selinv_greedy,
     "selinv_summary": _selinv_summary,
     "summarize": _summarize,
     "compare": _compare,

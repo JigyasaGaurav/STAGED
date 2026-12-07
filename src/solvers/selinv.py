@@ -69,6 +69,20 @@ def selinv_flops(L: sp.csc_matrix) -> int:
     return int(np.sum(nnz_below.astype(np.int64) ** 2))
 
 
+def carry_delta(
+    v_c: np.ndarray, u_c: np.ndarray, d_j: float, gamma: float, sigma2: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exact changes of d_i = C_ii and q_i = (C W C)_ii after observing j (queue 164).
+
+    C+ = C - beta v v', v = C e_j, beta = 1 / (sigma2 + C_jj), so with u = C W v, gamma = v'W v:
+        d_i+ = d_i - beta v_i^2,   q_i+ = q_i - 2 beta v_i u_i + beta^2 gamma v_i^2.
+    Both are known additive terms, so an interval [lo_i, hi_i] on q_i shifts exactly.
+    v_c, u_c: v and u at the candidates (m,) -> (delta_d (m,), delta_q (m,)).
+    """
+    beta = 1.0 / (sigma2 + d_j)
+    return -beta * v_c**2, -2.0 * beta * v_c * u_c + beta**2 * gamma * v_c**2
+
+
 def shifted_q_bounds(
     diag_minus: np.ndarray, diag_plus: np.ndarray, h: float, lam0: float
 ) -> tuple[np.ndarray, np.ndarray]:
