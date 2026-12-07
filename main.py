@@ -81,6 +81,18 @@ def _heldout_compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _edge_sensitivity(cfg, run_dir):
+    from src.experiments.edge_sensitivity import run
+
+    run(cfg, run_dir)
+
+
+def _edge_sensitivity_summary(cfg, run_dir):
+    from src.analysis.edge_sensitivity_summary import run
+
+    run(cfg, run_dir)
+
+
 def _failure_summary(cfg, run_dir):
     from src.analysis.failure_summary import run
 
@@ -93,6 +105,8 @@ TASKS = {
     "failure_summary": _failure_summary,
     "realized_benefit": _realized_benefit,
     "heldout_temps": _heldout_temps,
+    "edge_sensitivity": _edge_sensitivity,
+    "edge_sensitivity_summary": _edge_sensitivity_summary,
     "heldout_summary": _heldout_summary,
     "heldout_compare": _heldout_compare,
     "realized_summary": _realized_summary,
@@ -109,6 +123,7 @@ ANALYSIS_TASKS = {
     "path_analysis",
     "failure_summary",
     "realized_summary",
+    "edge_sensitivity_summary",
     "heldout_summary",
     "heldout_compare",
 }
