@@ -1,0 +1,4 @@
+# 073 shard: n 65k (see greedy_n8k.yaml for hypotheses).
+base: ../carried-selinv/conus_n65k.yaml
+output: {idea: selinv-jit}
+selinv: {backend: sparse_jit}

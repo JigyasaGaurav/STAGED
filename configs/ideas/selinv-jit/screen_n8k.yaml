@@ -1,0 +1,4 @@
+# 073 shard: n 8k size-trend point (see screen_n65k.yaml for hypotheses).
+base: ../selinv-bounds/conus_n8k.yaml
+output: {idea: selinv-jit}
+selinv: {backend: sparse_jit}
