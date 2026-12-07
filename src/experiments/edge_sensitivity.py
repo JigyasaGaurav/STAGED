@@ -50,6 +50,24 @@ def _pair_gap(C: np.ndarray, b: int, r: int, T: np.ndarray, s2: float) -> float:
     return float(g[0] - g[1])
 
 
+def panel_edges(cfg: dict[str, Any]) -> tuple[int, np.ndarray, np.ndarray, np.ndarray]:
+    """Station panel + kNN graph from config -> (m, u, v, w) upper-triangle edge list."""
+    panel = build_panel(cfg["panel"])
+    g = cfg["graph"]
+    Wm = _finish(knn_weights(panel["pts"], int(g["k"]), g["lengthscale_factor"], g["bandwidth"]))
+    return (len(panel["ids"]), *edge_list(Wm.toarray()))
+
+
+def split_nodes(
+    m: int, seed: int, sp: dict[str, Any]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Targets, existing stations, pool: the same split as heldout_temps for this seed."""
+    rng = seed_everything(seed)
+    perm = rng.permutation(m)
+    nt, no = int(sp["n_targets"]), int(sp["n_existing"])
+    return np.sort(perm[:nt]), np.sort(perm[nt : nt + no]), np.sort(perm[nt + no :])
+
+
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
     metrics = run_dir / "metrics.jsonl"
     done = set()
@@ -57,23 +75,15 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         with metrics.open() as f:
             done = {r["seed"] for r in map(json.loads, f) if r.get("kind") == "cold"}
     t0 = time.perf_counter()
-    panel = build_panel(cfg["panel"])
-    m = len(panel["ids"])
-    g = cfg["graph"]
-    Wm = _finish(knn_weights(panel["pts"], int(g["k"]), g["lengthscale_factor"], g["bandwidth"]))
-    u, v, w = edge_list(Wm.toarray())
+    m, u, v, w = panel_edges(cfg)
     mc = cfg["model"]
     s, s2, tau = float(mc["s"]), float(mc["sigma2"]), float(mc["tau"])
     k = int(cfg["k"])
-    sp = cfg["split"]
     print(f"[{time.perf_counter() - t0:6.1f}s] panel m={m} edges={u.size}", flush=True)
     for seed in [int(x) for x in cfg["seeds"]]:
         if seed in done:
             continue
-        rng = seed_everything(seed)
-        perm = rng.permutation(m)  # same split as heldout_temps for this seed
-        nt, no = int(sp["n_targets"]), int(sp["n_existing"])
-        T, Ob, P = np.sort(perm[:nt]), np.sort(perm[nt : nt + no]), np.sort(perm[nt + no :])
+        T, Ob, P = split_nodes(m, seed, cfg["split"])
         C = _cov(precision(m, u, v, w, s, tau, Ob, s2))  # (m, m)
         b, r, gap = _top2(C, P, T, s2)
         a = s * w  # (E,) edge coefficients in A

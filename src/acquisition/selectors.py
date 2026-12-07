@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 
 from src.acquisition.bounds import exact_scores, point_scores, score_intervals
+from src.acquisition.edge_sensitivity import gradient_from_vectors, sparse_edges
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import BlockPCG, WorkCounter
@@ -146,6 +147,10 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     Stop rules, checked after every chunk:
       certified      l_b > max_{j != b} h_j          (exact greedy maximizer)
       eps_certified  max_i h_i - l_b <= eps          (score regret <= eps)
+      tie_certified  (optional, 072) max_{j != b} h_j - l_b <= eps_w ||h_br||_1: the open
+                     gap is below what an eps_w relative change of the edge weights can move
+                     the leader-vs-runner-up gap (first order); h_br is the adjoint gradient
+                     of g_b - g_r over all edges, plug-in from the PCG iterates.
       cap            iteration cap reached: return argmax of lower bounds
                      ("cap_unresolved") and record the open interval gap.
     eps = eps_abs + eps_rel * l_b. eps=0 gives the strict rule, which cannot stop on
@@ -186,6 +191,13 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     active = np.ones(m, dtype=bool)
     trace: list[dict[str, Any]] = []
     status = "cap_unresolved"
+    # Tie rule (072): off unless tie_eps_w > 0. The gradient norm is evaluated once per
+    # (leader, runner-up) pair, when at most tie_max_contenders candidates can still beat the
+    # leader; its two adjoint solves are charged to the same work counter.
+    tie_eps_w = float(cfg.get("tie_eps_w", 0.0))
+    tie_max = int(cfg.get("tie_max_contenders", 4))
+    tie_pair: tuple[int, int] | None = None
+    tie_tol, tie_evals, tie_matvecs = 0.0, 0, 0
     while True:
         act = np.flatnonzero(active)
         solver.step(act, chunk)
@@ -231,6 +243,19 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         if gap <= eps_abs + eps_rel * lb:
             status = "eps_certified"
             break
+        if tie_eps_w > 0 and 0 < int(np.sum(hi[others] >= lb)) <= tie_max:
+            r = others[np.argmax(hi[others])]
+            if (b, r) != tie_pair:
+                mv0 = work.matvecs
+                tie_pair = (b, r)
+                tie_tol = tie_eps_w * gap_gradient_l1(
+                    prob, solver.X[:, [b, r]], cand[[b, r]], M, work, cfg
+                )
+                tie_evals += 1
+                tie_matvecs += work.matvecs - mv0
+            if max_hi_other - lb <= tie_tol:
+                status = "tie_certified"
+                break
         if solver.iters[active].max() >= cap or solver.done[active].all():
             break
 
@@ -248,9 +273,36 @@ def select_adaptive(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
             "radau_fallbacks": int(fell_back.sum()),  # unique columns
             "n_active_final": int(active.sum()),
             "iters_max": int(solver.iters.max()),
+            "tie_tol": float(tie_tol),
+            "tie_evals": tie_evals,
+            "tie_matvecs": tie_matvecs,
+            "tie_pair": [int(cand[i]) for i in tie_pair] if tie_pair else None,
             "trace": trace,
         },
     )
+
+
+def gap_gradient_l1(
+    prob: GraphGPProblem, Xbr: np.ndarray, idx: np.ndarray, M: Any, work: WorkCounter,
+    cfg: dict[str, Any],
+) -> float:  # fmt: skip
+    """||d(g_b - g_r)/dlog w||_1 over all edges from approximate columns Xbr (n, 2).
+
+    Adjoints y = A^{-1} W_T x by PCG to relative residual tie_adjoint_tol (work counted)."""
+    WX = np.zeros_like(Xbr)  # (n, 2)
+    WX[prob.targets] = Xbr[prob.targets]
+    adj = BlockPCG(prob.A, WX, M, work)
+    cols = np.arange(2)
+    stop = float(cfg.get("tie_adjoint_tol", 1e-6)) * np.linalg.norm(WX, axis=0)  # (2,)
+    cap = int(cfg["max_iters"])
+    while not np.all((adj.recursive_norms(cols) <= stop) | adj.done) and adj.iters.max() < cap:
+        adj.step(cols, 1)
+    u, v, a = sparse_edges(prob.A)
+    _, hb = gradient_from_vectors(Xbr[:, 0], adj.X[:, 0], int(idx[0]), prob.targets,
+                                  prob.sigma2, u, v, a)  # fmt: skip
+    _, hr = gradient_from_vectors(Xbr[:, 1], adj.X[:, 1], int(idx[1]), prob.targets,
+                                  prob.sigma2, u, v, a)  # fmt: skip
+    return float(np.abs(hb - hr).sum())
 
 
 def select_direct_method(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:

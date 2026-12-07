@@ -93,6 +93,18 @@ def _edge_sensitivity_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _tie_stopping(cfg, run_dir):
+    from src.experiments.tie_stopping import run
+
+    run(cfg, run_dir)
+
+
+def _tie_stopping_summary(cfg, run_dir):
+    from src.analysis.tie_stopping_summary import run
+
+    run(cfg, run_dir)
+
+
 def _failure_summary(cfg, run_dir):
     from src.analysis.failure_summary import run
 
@@ -107,6 +119,8 @@ TASKS = {
     "heldout_temps": _heldout_temps,
     "edge_sensitivity": _edge_sensitivity,
     "edge_sensitivity_summary": _edge_sensitivity_summary,
+    "tie_stopping": _tie_stopping,
+    "tie_stopping_summary": _tie_stopping_summary,
     "heldout_summary": _heldout_summary,
     "heldout_compare": _heldout_compare,
     "realized_summary": _realized_summary,
@@ -124,6 +138,7 @@ ANALYSIS_TASKS = {
     "failure_summary",
     "realized_summary",
     "edge_sensitivity_summary",
+    "tie_stopping_summary",
     "heldout_summary",
     "heldout_compare",
 }

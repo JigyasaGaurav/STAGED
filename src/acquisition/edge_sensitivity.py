@@ -13,6 +13,7 @@ Dense here (station panels have m ~ 100); the formula only needs the two vectors
 from __future__ import annotations
 
 import numpy as np
+import scipy.sparse as sp
 
 from src.acquisition.failure import observe_cov
 
@@ -46,9 +47,26 @@ def score_and_gradient(
     wx = np.zeros_like(x)
     wx[targets] = x[targets]
     y = C @ wx  # (m,) adjoint solve A y = W_T x
-    q, d = float(x[targets] @ x[targets]), sigma2 + float(C[i, i])
+    return gradient_from_vectors(x, y, i, targets, sigma2, u, v, a)
+
+
+def gradient_from_vectors(
+    x: np.ndarray, y: np.ndarray, i: int, targets: np.ndarray, sigma2: float,
+    u: np.ndarray, v: np.ndarray, a: np.ndarray,
+) -> tuple[float, np.ndarray]:  # fmt: skip
+    """(g_i, dg_i/dlog w_e) from x = A^{-1} e_i and the adjoint y = A^{-1} W_T x, each (n,).
+
+    Works with approximate x, y too (072 tie tolerance uses PCG iterates); then the
+    result is a plug-in estimate, not a bound."""
+    q, d = float(x[targets] @ x[targets]), sigma2 + float(x[i])
     bx, by = x[u] - x[v], y[u] - y[v]  # (E,)
     return q / d, a * (q * bx**2 - 2.0 * d * bx * by) / d**2
+
+
+def sparse_edges(A: sp.spmatrix) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Edges (u < v) and a_e = -A_uv of a graph precision A = A_fixed + sum_e a_e b_e b_e'."""
+    U = sp.triu(A, k=1).tocoo()
+    return U.row, U.col, -U.data
 
 
 def greedy_set(
