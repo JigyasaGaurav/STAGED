@@ -84,3 +84,47 @@ def test_carried_intervals_stay_valid_over_steps() -> None:
         qt = np.diag(C @ C)
         np.testing.assert_allclose(d, np.diag(C), rtol=1e-10)
         assert np.all(lo <= qt * (1 + 1e-10)) and np.all(qt <= hi * (1 + 1e-10))
+
+
+def test_sparse_jit_matches_dense_backend_and_inverse() -> None:
+    # 2x2 known answer and a 12x12 grid Laplacian (fill appears) under both backends
+    A2 = sp.csc_matrix(np.array([[2.0, -1.0], [-1.0, 2.0]]))
+    assert np.allclose(
+        selected_inverse_diag(*ldl_natural(A2), backend="sparse_jit"), [2 / 3, 2 / 3]
+    )
+    side = 12
+    T = sp.diags([-np.ones(side - 1), 2 * np.ones(side), -np.ones(side - 1)], [-1, 0, 1])
+    I1 = sp.identity(side)
+    A = sp.csc_matrix(sp.kron(T, I1) + sp.kron(I1, T) + 0.01 * sp.identity(side * side))
+    perm = np.random.default_rng(3).permutation(side * side)  # random order -> heavy fill
+    Ap = sp.csc_matrix(A[perm][:, perm])
+    L, D = ldl_natural(Ap)
+    assert L.nnz > 3 * sp.tril(Ap).nnz  # the test exercises fill, not just the original pattern
+    d_jit = selected_inverse_diag(L, D, backend="sparse_jit")
+    d_ref = selected_inverse_diag(L, D, backend="dense")
+    assert np.allclose(d_jit, d_ref, rtol=1e-12, atol=0)
+    assert np.allclose(d_jit, np.diag(np.linalg.inv(Ap.toarray())), rtol=1e-10, atol=0)
+
+
+def test_sparse_jit_ignores_structural_padding() -> None:
+    # explicit zeros in L (supernodal padding outside the symbolic fill) must not change diag(C)
+    A = sp.csc_matrix(
+        np.array([[4.0, -1.0, 0, 0], [-1.0, 4.0, -1.0, 0], [0, -1.0, 4.0, -1.0], [0, 0, -1.0, 4.0]])
+    )
+    L, D = ldl_natural(A)
+    Lpad = sp.lil_matrix(L)
+    Lpad[3, 0] = 1.0  # create the entry, then zero it while keeping it stored
+    Lpad = sp.csc_matrix(Lpad)
+    Lpad.data[(Lpad.indices == 3) & (np.repeat(np.arange(4), np.diff(Lpad.indptr)) == 0)] = 0.0
+    assert Lpad.nnz == L.nnz + 1
+    assert np.allclose(
+        selected_inverse_diag(Lpad, D, backend="sparse_jit"), np.diag(np.linalg.inv(A.toarray()))
+    )
+
+
+def test_unknown_backend_raises() -> None:
+    import pytest
+
+    A = sp.csc_matrix(np.array([[2.0, -1.0], [-1.0, 2.0]]))
+    with pytest.raises(ValueError):
+        selected_inverse_diag(*ldl_natural(A), backend="nope")

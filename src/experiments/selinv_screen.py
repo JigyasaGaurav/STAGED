@@ -23,7 +23,13 @@ import scipy.sparse as sp
 
 from src.gp.model import build_problem
 from src.solvers.ordering import metis_nested_dissection
-from src.solvers.selinv import ldl_natural, selected_inverse_diag, selinv_flops, shifted_q_bounds
+from src.solvers.selinv import (
+    ldl_natural,
+    selected_inverse_diag,
+    selinv_flops,
+    shifted_q_bounds,
+    warmup_selinv,
+)
 from src.utils.io import append_jsonl, seed_everything, write_json
 
 
@@ -57,6 +63,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             done = {r["seed"] for r in map(json.loads, f)}
     sc = cfg["selinv"]
     batch = int(sc.get("batch", 256))
+    backend = str(sc.get("backend", "dense"))
+    t_warm = warmup_selinv(backend)  # JIT compile/cache load, kept out of the timed sweeps
     for seed in [int(x) for x in cfg["seeds"]]:
         if seed in done:
             continue
@@ -88,9 +96,9 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         Lp, Dp = ldl_natural(Ap + h * eye)
         t_fact = time.perf_counter() - t
         t = time.perf_counter()
-        c0 = selected_inverse_diag(L0, D0)
-        cm = selected_inverse_diag(Lm, Dm)
-        cp = selected_inverse_diag(Lp, Dp)
+        c0 = selected_inverse_diag(L0, D0, backend=backend)
+        cm = selected_inverse_diag(Lm, Dm, backend=backend)
+        cp = selected_inverse_diag(Lp, Dp, backend=backend)
         t_selinv = time.perf_counter() - t
         t = time.perf_counter()
         qlo, qhi = shifted_q_bounds(cm[cand], cp[cand], h, lam0)
@@ -112,7 +120,9 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                "t_selinv3": t_selinv, "t_screen": t_screen, "t_selinv_total": t_sel,
                "ratio_selinv_direct": t_sel / t_direct, "contenders": int(cont.size),
                "same_winner": best == best_s, "bound_violations": viol,
-               "diag_max_abs_err": diag_err, "rel_gap_top2": _rel_gap(g)}  # fmt: skip
+               "diag_max_abs_err": diag_err, "backend": backend,
+               "t_jit_warmup": t_warm, "peak_rss_gb": _peak_rss_gb(),
+               "rel_gap_top2": _rel_gap(g)}  # fmt: skip
         append_jsonl(metrics, row)
         print(json.dumps(row), flush=True)
     write_json(run_dir / "done.json", {"ok": True})
@@ -132,3 +142,10 @@ def _diag_from_lu(lu: Any, cand: np.ndarray, batch: int) -> np.ndarray:
 def _rel_gap(g: np.ndarray) -> float:
     top = np.sort(g)[-2:]
     return float((top[1] - top[0]) / top[1])
+
+
+def _peak_rss_gb() -> float:
+    """Peak resident memory of this process so far (Linux ru_maxrss is in KiB)."""
+    import resource
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20

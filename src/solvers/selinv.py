@@ -13,6 +13,11 @@ Pilot storage: C is kept in a dense (n, n) array and only filled-pattern entries
 and read; work is sum_j |K_j|^2, the selected-inversion cost. A production version would store C
 on the factor pattern; the dense array only makes the gathers cheaper, so measured times are
 optimistic for this Python recurrence.
+Sparse storage (072b, queue 161): `backend="sparse_jit"` keeps C on the pattern of L (same CSC
+layout as L.data) and runs the recurrence in a numba kernel; C_{K K} entries are read from the
+columns of K through a scatter map pos[row] -> index in K. Memory is O(nnz(L)) instead of n^2.
+If L carries structural padding (entries with l = 0 outside the symbolic fill), C values there may
+be wrong, but they are only ever multiplied by those zero l entries, so diag(C) stays exact.
 
 Shifted-diagonal bound (all-target scores need q_i = (A^{-2})_ii): for 0 < h < lam0 <= lam_min(A),
     Q_i(h) = [(A - hI)^{-1} - (A + hI)^{-1}]_ii / (2h) = [(A^2 - h^2 I)^{-1}]_ii,
@@ -24,7 +29,10 @@ from __future__ import annotations
 
 import numpy as np
 import scipy.sparse as sp
+from numba import njit
 from scipy.sparse.linalg import splu
+
+SELINV_BACKENDS = ("dense", "sparse_jit")
 
 
 def ldl_natural(A: sp.spmatrix, check_tol: float = 1e-10) -> tuple[sp.csc_matrix, np.ndarray]:
@@ -43,8 +51,16 @@ def ldl_natural(A: sp.spmatrix, check_tol: float = 1e-10) -> tuple[sp.csc_matrix
     return L, D
 
 
-def selected_inverse_diag(L: sp.csc_matrix, D: np.ndarray) -> np.ndarray:
+def selected_inverse_diag(L: sp.csc_matrix, D: np.ndarray, backend: str = "dense") -> np.ndarray:
     """diag(A^{-1}) (n,) by the Takahashi recurrence on the filled pattern of L."""
+    if backend == "dense":
+        return _selinv_dense(L, D)
+    if backend == "sparse_jit":
+        return _selinv_sparse(L, D)
+    raise ValueError(f"unknown selinv backend {backend!r}; choose from {SELINV_BACKENDS}")
+
+
+def _selinv_dense(L: sp.csc_matrix, D: np.ndarray) -> np.ndarray:
     n = D.size
     C = np.zeros((n, n))  # pilot storage, see module doc; only filled-pattern entries are used
     ip, ix, dx = L.indptr, L.indices, L.data
@@ -61,6 +77,69 @@ def selected_inverse_diag(L: sp.csc_matrix, D: np.ndarray) -> np.ndarray:
         else:
             C[j, j] = 1.0 / D[j]
     return np.diag(C).copy()
+
+
+def _selinv_sparse(L: sp.csc_matrix, D: np.ndarray) -> np.ndarray:
+    L = sp.csc_matrix(L)
+    L.sort_indices()
+    ip = L.indptr.astype(np.int64)
+    ix = L.indices.astype(np.int64)
+    n = D.size
+    if ip[-1] == 0 or not np.array_equal(ix[ip[:-1]], np.arange(n)):
+        raise ValueError("L must store its diagonal first in every column (lower triangular CSC)")
+    Cx = _takahashi_csc(ip, ix, L.data.astype(np.float64), np.asarray(D, dtype=np.float64))
+    return Cx[ip[:-1]]  # diagonal entries (n,)
+
+
+@njit(cache=True)
+def _takahashi_csc(ip, ix, lx, D):  # pragma: no cover - compiled
+    n = D.size
+    Cx = np.zeros(lx.size)  # C on L's pattern, (nnz(L),)
+    pos = -np.ones(n, dtype=np.int64)  # scatter map row -> index in K_j
+    acc = np.zeros(n)
+    for j in range(n - 1, -1, -1):
+        lo, hi = ip[j] + 1, ip[j + 1]  # skip the stored unit diagonal
+        m = hi - lo
+        if m == 0:
+            Cx[ip[j]] = 1.0 / D[j]
+            continue
+        kmax = ix[hi - 1]
+        for t in range(m):
+            pos[ix[lo + t]] = t
+            acc[t] = 0.0
+        # acc_a = -sum_b C[K_a, K_b] l_b; C is symmetric and column K_b stores C[r, K_b] for r > K_b
+        for tb in range(m):
+            kb = ix[lo + tb]
+            lb = lx[lo + tb]
+            p0 = ip[kb]
+            acc[tb] -= Cx[p0] * lb  # diagonal C[kb, kb]
+            for p in range(p0 + 1, ip[kb + 1]):
+                r = ix[p]
+                if r > kmax:
+                    break
+                ta = pos[r]
+                if ta >= 0:
+                    c = Cx[p]
+                    acc[ta] -= c * lb
+                    acc[tb] -= c * lx[lo + ta]
+        s = 0.0
+        for t in range(m):
+            Cx[lo + t] = acc[t]
+            s += lx[lo + t] * acc[t]
+            pos[ix[lo + t]] = -1
+        Cx[ip[j]] = 1.0 / D[j] - s
+    return Cx
+
+
+def warmup_selinv(backend: str) -> float:
+    """Compile (or load the cached) JIT kernel on a 2x2 problem; returns seconds spent."""
+    import time
+
+    t = time.perf_counter()
+    if backend == "sparse_jit":
+        A = sp.csc_matrix(np.array([[2.0, -1.0], [-1.0, 2.0]]))
+        selected_inverse_diag(*ldl_natural(A), backend=backend)
+    return time.perf_counter() - t
 
 
 def selinv_flops(L: sp.csc_matrix) -> int:

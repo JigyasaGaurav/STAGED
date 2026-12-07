@@ -24,10 +24,16 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import splu
 
-from src.experiments.selinv_screen import exact_qd
+from src.experiments.selinv_screen import _peak_rss_gb, exact_qd
 from src.gp.model import build_problem
 from src.solvers.ordering import metis_nested_dissection
-from src.solvers.selinv import carry_delta, ldl_natural, selected_inverse_diag, shifted_q_bounds
+from src.solvers.selinv import (
+    carry_delta,
+    ldl_natural,
+    selected_inverse_diag,
+    shifted_q_bounds,
+    warmup_selinv,
+)
 from src.utils.io import append_jsonl, seed_everything, write_json
 
 
@@ -60,6 +66,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
     sc = cfg["selinv"]
     batch, steps = int(sc.get("batch", 256)), int(cfg["greedy"]["steps"])
     margin = float(sc.get("fp_margin", 1e-8))
+    backend = str(sc.get("backend", "dense"))
+    t_warm = warmup_selinv(backend)  # JIT compile/cache load, kept out of the timed sweeps
     for seed in [int(x) for x in cfg["seeds"]]:
         rng = seed_everything(seed)
         prob = build_problem(cfg["problem"], rng)
@@ -122,9 +130,9 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         h = float(sc["h_frac"]) * lam0
         eye = sp.identity(n, format="csc")
         t = time.perf_counter()
-        c0 = selected_inverse_diag(*ldl_natural(A0))
-        cm = selected_inverse_diag(*ldl_natural(A0 - h * eye))
-        cp = selected_inverse_diag(*ldl_natural(A0 + h * eye))
+        c0 = selected_inverse_diag(*ldl_natural(A0), backend=backend)
+        cm = selected_inverse_diag(*ldl_natural(A0 - h * eye), backend=backend)
+        cp = selected_inverse_diag(*ldl_natural(A0 + h * eye), backend=backend)
         qlo, qhi = shifted_q_bounds(cm[cand], cp[cand], h, lam0)
         pad = margin * qhi  # Q is a difference of two diagonals: rounding pad, carried unchanged
         lo, hi, d = qlo - pad, qhi + pad, c0[cand].copy()
@@ -154,7 +162,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         rows.append({**base, "method": "selinv_carried", "step_seconds": t_sc,
                      "total_seconds": float(np.sum(t_sc)), "picks": picks,
                      "contenders": cont_n, "bound_violations": viol,
-                     "t_cold_selinv": t_cold})  # fmt: skip
+                     "t_cold_selinv": t_cold, "backend": backend, "t_jit_warmup": t_warm,
+                     "peak_rss_gb": _peak_rss_gb()})  # fmt: skip
         for r in rows:
             r["same_picks"] = r["picks"] == ref_picks
             r["ratio_vs_fresh"] = r["total_seconds"] / rows[0]["total_seconds"]
