@@ -203,6 +203,38 @@ class IC0:
         return spsolve_triangular(self.LT, y, lower=False, unit_diagonal=True)
 
 
+class NeumannIC:
+    """IC(0)/MIC(0) factors applied by truncated Neumann series instead of triangular solves. (065)
+
+    With L = I - N (N strictly lower), L^-1 = I + N + N^2 + ... (finite: N is nilpotent).
+    Truncating at s terms, T_s = I + N + ... + N^{s-1}, gives M_s^-1 = T_s' D^-1 T_s, which is
+    SPD for every fixed s (v' M_s^-1 v = ||D^-1/2 T_s v||^2, T_s unit triangular), so PCG
+    stays valid; the certificate uses true residuals of A as always. Each apply costs
+    2 (s - 1) sparse matvecs with N and N' (Horner), which vectorize, unlike triangular solves
+    (Anzt, Chow & Dongarra 2015, Jacobi sweeps for triangular solves).
+    """
+
+    name = "ic0_neumann"
+
+    def __init__(self, A: sp.csr_matrix, omega: float = 0.0, sweeps: int = 2) -> None:
+        if sweeps < 1:
+            raise ValueError("sweeps must be >= 1")
+        L, self.D = ic0_factor(A) if omega == 0.0 else mic0_factor(A, omega)
+        self.N = (sp.eye(A.shape[0], format="csr") - L).tocsr()  # strictly lower
+        self.NT = self.N.T.tocsr()
+        self.s = int(sweeps)
+
+    def _horner(self, Nm: sp.csr_matrix, V: np.ndarray) -> np.ndarray:
+        Y = V
+        for _ in range(self.s - 1):  # Y = V + N Y  ->  T_s V
+            Y = V + Nm @ Y
+        return Y
+
+    def apply(self, R: np.ndarray) -> np.ndarray:
+        Y = self._horner(self.N, R) / self.D[:, None]  # (n, k)
+        return self._horner(self.NT, Y)
+
+
 class AMG:
     """One smoothed-aggregation algebraic multigrid V-cycle (pyamg) as M^{-1}.
 
@@ -243,6 +275,8 @@ def build_preconditioner(cfg: dict[str, Any], A: sp.csr_matrix) -> Preconditione
         return IC0(A)
     if kind == "mic0":
         return IC0(A, float(cfg.get("omega", 1.0)))
+    if kind == "ic0_neumann":
+        return NeumannIC(A, float(cfg.get("omega", 0.0)), int(cfg.get("sweeps", 2)))
     if kind == "amg":
         return AMG(A, int(cfg.get("max_coarse", 10)))
     raise ValueError(f"unknown preconditioner: {kind}")

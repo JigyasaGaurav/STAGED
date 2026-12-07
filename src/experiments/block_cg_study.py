@@ -82,10 +82,11 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                             "true_rel": np.concatenate([p["true_rel"] for p in parts]),
                         }
                     wall = time.perf_counter() - t0
-                    rec = {**base, "precond": pc["kind"], "precond_setup_seconds": setup,
+                    label = pc.get("label", pc["kind"])  # label: two configs of one kind
+                    rec = {**base, "precond": label, "precond_setup_seconds": setup,
                            **_record(name, width, work, wall, info)}  # fmt: skip
                     append_jsonl(metrics, rec)
-                    print(f"seed {seed} {prob['name']} {pc['kind']} {name}: "
+                    print(f"seed {seed} {prob['name']} {rec['precond']} {name}: "
                           f"matvecs {rec['matvecs']} wall {wall:.2f}s iters_max {rec['iters_max']} "
                           f"true_rel_max {rec['true_rel_max']:.1e}", flush=True)  # fmt: skip
     write_json(run_dir / (f"done_{shard}.json" if shard else "done.json"), {"ok": True})
