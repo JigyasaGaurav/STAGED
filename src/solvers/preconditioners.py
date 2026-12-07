@@ -157,11 +157,21 @@ class IC0:
     textbook middle ground between Jacobi (drop everything) and a complete factor (keep all fill).
     The certificate is untouched: it uses true residuals of A, never M.
     omega > 0 selects the relaxed modified variant (`mic0_factor`, name "mic0").
+    ordering "rcm" factors P A P' with reverse Cuthill-McKee P (graphs whose node ids carry no
+    spatial order, e.g. stations); "natural" keeps the given order.
     """
 
     name = "ic0"
 
-    def __init__(self, A: sp.csr_matrix, omega: float = 0.0) -> None:
+    def __init__(self, A: sp.csr_matrix, omega: float = 0.0, ordering: str = "natural") -> None:
+        self.perm = None
+        if ordering == "rcm":
+            from scipy.sparse.csgraph import reverse_cuthill_mckee
+
+            self.perm = reverse_cuthill_mckee(sp.csr_matrix(A), symmetric_mode=True)
+            A = sp.csr_matrix(A)[self.perm][:, self.perm]
+        elif ordering != "natural":
+            raise ValueError(f"unknown IC0 ordering: {ordering}")
         if omega == 0.0:
             self.L, self.D = ic0_factor(A)
         else:
@@ -170,9 +180,15 @@ class IC0:
         self.LT = self.L.T.tocsr()
 
     def apply(self, R: np.ndarray) -> np.ndarray:
-        y = spsolve_triangular(self.L, R, lower=True, unit_diagonal=True)  # (n, k)
+        Rp = R if self.perm is None else R[self.perm]  # (n, k) in factor order
+        y = spsolve_triangular(self.L, Rp, lower=True, unit_diagonal=True)
         y = y / self.D[:, None]
-        return spsolve_triangular(self.LT, y, lower=False, unit_diagonal=True)
+        z = spsolve_triangular(self.LT, y, lower=False, unit_diagonal=True)
+        if self.perm is None:
+            return z
+        out = np.empty_like(z)
+        out[self.perm] = z  # M^-1 = P' (L D L')^-1 P
+        return out
 
 
 class AMG:
@@ -286,9 +302,9 @@ def build_preconditioner(
     if kind == "ssor":
         return SSOR(A, float(cfg.get("omega", 1.0)))
     if kind == "ic0":
-        return IC0(A)
+        return IC0(A, 0.0, cfg.get("ordering", "natural"))
     if kind == "mic0":
-        return IC0(A, float(cfg.get("omega", 1.0)))
+        return IC0(A, float(cfg.get("omega", 1.0)), cfg.get("ordering", "natural"))
     if kind == "amg":
         return AMG(A, int(cfg.get("max_coarse", 10)))
     if kind == "support":

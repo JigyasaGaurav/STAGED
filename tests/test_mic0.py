@@ -60,3 +60,19 @@ def test_mic0_fewer_iterations_than_ic0_small_tau():
             k += 1
         iters[pre.name] = k
     assert iters["mic0"] < iters["ic0"]
+
+
+def test_rcm_ordering_is_a_symmetric_permuted_factor():
+    rng = np.random.default_rng(5)
+    A = _grid(10, 0.05, rng)
+    p = rng.permutation(A.shape[0])
+    Ap = A[p][:, p].tocsr()  # scrambled node ids
+    pre = build_preconditioner({"kind": "mic0", "ordering": "rcm"}, Ap)
+    E = np.eye(Ap.shape[0])[:, :6]
+    Z = pre.apply(E)
+    np.testing.assert_allclose(Z[:6, :], Z[:6, :].T, atol=1e-12)  # M^-1 symmetric
+    Mfull = pre.apply(np.eye(Ap.shape[0]))
+    assert np.all(np.linalg.eigvalsh((Mfull + Mfull.T) / 2) > 0)
+    # row sums of M kept in the original ordering too: M^-1 (A 1) = 1
+    ones = np.ones((Ap.shape[0], 1))
+    np.testing.assert_allclose(pre.apply(Ap @ ones), ones, atol=1e-10)
