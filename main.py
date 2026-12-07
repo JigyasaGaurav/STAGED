@@ -63,10 +63,17 @@ def _block_cg_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _precond_compare(cfg, run_dir):
+    from src.analysis.precond_compare import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "block_cg": _block_cg,
     "block_cg_summary": _block_cg_summary,
+    "precond_compare": _precond_compare,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
@@ -75,6 +82,7 @@ TASKS = {
 }
 ANALYSIS_TASKS = {
     "block_cg_summary",
+    "precond_compare",
     "summarize",
     "compare",
     "crossover",
