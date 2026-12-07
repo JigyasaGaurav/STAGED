@@ -1,0 +1,13 @@
+# 067 seasonal-scale (queue 139): tau ML (H 0 rerun) vs 1 and 2 seasonal harmonics, panel mn2223.
+# Hypotheses (agent doc 067, fixed ~07:28 before seasonal results): H1 MN2324 base emp/pred in band >= 4/5;
+# H2 DJF and JJA base emp/pred in band >= 4/5 on >= 2/3 panels; H3 nll -100 all panels; H4 greedy k10 <= 0.99x on >= 2/3.
+task: heldout_compare
+cal_band: [0.8, 1.25]
+red_factor: 2.0
+h_ratio: 0.90
+reference: tau ML
+out_dir: results/seasonal-scale/20261207/mn2223_MN_fit2022_test2023_tauML_warm_season_h1
+runs:
+  - {label: tau ML, run_dir: results/seasonal-scale/20261207/mn2223_MN_fit2022_test2023_tauML_warm_season_h0, tau: 0.002913}
+  - {label: tau ML + season H1, run_dir: results/seasonal-scale/20261207/mn2223_MN_fit2022_test2023_tauML_warm_season_h1, tau: 0.002913}
+  - {label: tau ML + season H2, run_dir: results/seasonal-scale/20261207/mn2223_MN_fit2022_test2023_tauML_warm_season_h2, tau: 0.002913}
