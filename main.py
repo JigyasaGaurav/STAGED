@@ -57,9 +57,16 @@ def _block_cg(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _block_cg_summary(cfg, run_dir):
+    from src.analysis.block_cg_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
     "block_cg": _block_cg,
+    "block_cg_summary": _block_cg_summary,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
@@ -67,6 +74,7 @@ TASKS = {
     "polish_horizon": _polish_horizon,
 }
 ANALYSIS_TASKS = {
+    "block_cg_summary",
     "summarize",
     "compare",
     "crossover",

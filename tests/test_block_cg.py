@@ -71,3 +71,20 @@ def test_orth_drops_dependent_directions() -> None:
     Y = np.random.default_rng(7).normal(size=(50, 3))
     Q = orth(np.column_stack([Y, Y[:, 0] + Y[:, 1]]), 1e-10)
     assert Q.shape == (50, 3) and np.allclose(Q.T @ Q, np.eye(3))
+
+
+def test_summary_paired_ratios() -> None:
+    from src.analysis.block_cg_summary import summarize
+
+    def rec(seed, method, mv, wall):
+        return {"seed": seed, "problem": "p", "precond": "jacobi", "method": method,
+                "matvecs": mv, "wall_seconds": wall, "iters_max": 1, "true_rel_max": 1e-9,
+                "not_converged": 0}  # fmt: skip
+
+    recs = [rec(1, "independent", 100, 2.0), rec(2, "independent", 200, 4.0),
+            rec(1, "coupled_b8", 50, 1.0), rec(2, "coupled_b8", 180, 4.4)]  # fmt: skip
+    rows = {r["method"]: r for r in summarize(recs, 0.75, 0.85)}
+    b8 = rows["coupled_b8"]
+    assert np.isclose(b8["matvec_ratio"]["mean"], (0.5 + 0.9) / 2) and b8["matvec_wins"] == 1
+    assert np.isclose(b8["wall_ratio"]["max"], 1.1) and b8["wall_wins"] == 1
+    assert rows["independent"]["matvec_ratio"]["mean"] == 1.0
