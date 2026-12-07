@@ -1,0 +1,5 @@
+# uv run python main.py --config configs/ideas/block-cg/summary.yaml
+task: block_cg_summary
+run_dirs: [results/block-cg/20261206/d2s256_d3s40_tau0.1-0.0035_p64_b4-16]
+matvec_threshold: 0.75   # 057 H1
+wall_threshold: 0.85     # 057 H2
