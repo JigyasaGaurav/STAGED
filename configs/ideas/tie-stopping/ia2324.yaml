@@ -1,0 +1,5 @@
+# 072 tie-stopping: IA panel fit 2023 (047 tau-ML optimum), same as 068 ia2324.
+base: mn2324.yaml
+model: {s: 0.13324370866697746, sigma2: 2.915059342118839, tau: 0.0031311254016012846}
+panel: {state: IA, train: ["2023-01-01", "2023-12-31"], test: ["2024-01-01", "2024-12-31"]}
+output: {exp_name: ia2324_IA_fit2023_tauML_k10_radau_jacobi}

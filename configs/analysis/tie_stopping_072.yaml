@@ -1,0 +1,8 @@
+# 072 tie-stopping summaries (written into each run dir).
+task: tie_stopping_summary
+reference: strict
+run_dirs:
+  - results/tie-stopping/20261207/mn2324_MN_fit2023_tauML_k10_radau_jacobi
+  - results/tie-stopping/20261207/mn2223_MN_fit2022_tauML_k10_radau_jacobi
+  - results/tie-stopping/20261207/ia2324_IA_fit2023_tauML_k10_radau_jacobi
+  - results/tie-stopping/20261207/mn2923_tau0.0035_s2_0.3_obs30_pool512_5steps_radau

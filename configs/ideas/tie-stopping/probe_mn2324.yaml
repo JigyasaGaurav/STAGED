@@ -1,0 +1,3 @@
+base: mn2324.yaml
+seeds: [3407]
+output: {root: results, idea: tie-stopping, exp_name: probe_mn2324_seed3407}

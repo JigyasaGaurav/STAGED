@@ -1,0 +1,27 @@
+# 072 tie-stopping, part B: the MN station kNN graph (2923 real sites, 011) where certification is
+# expensive. A = L + tau I + sigma^-2 diag(1_O): tau 0.0035 and sigma2 0.3 ~ the fitted panel model
+# s (L + tau I) + sigma2_panel^-1 obs with s ~ 0.11, sigma2_panel ~ 2.7 (s * sigma2_panel ~ 0.29).
+# Shared path: every method scores the same states (reference picks); regret is exact per step.
+base: ../real-sensors/_base.yaml
+output: {idea: tie-stopping, exp_name: mn2923_tau0.0035_s2_0.3_obs30_pool512_5steps_radau}
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 5
+greedy_mode: shared
+record_spectrum: false
+problem:
+  gp: {tau: 0.0035, sigma2: 0.3, n_observed: 30}
+  pool: {kind: random, size: 512}
+sweep: {gp.n_observed: [30], gp.tau: [0.0035]}
+_adaptive: &adaptive {type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+                      bound: radau, diag_bound: quadratic, precond: {kind: jacobi},
+                      tie_max_contenders: 4, tie_adjoint_tol: 1.0e-6}
+methods:
+  - {<<: *adaptive, name: strict}
+  - {<<: *adaptive, name: tie_w1, tie_eps_w: 0.01}
+  - {<<: *adaptive, name: tie_w2, tie_eps_w: 0.02}
+  - {<<: *adaptive, name: tie_w5, tie_eps_w: 0.05}
+  - {<<: *adaptive, name: tie_w2_g64, tie_eps_w: 0.02, tie_max_contenders: 64}
+  - {<<: *adaptive, name: tie_w2_gall, tie_eps_w: 0.02, tie_max_contenders: 1000000}
+  - {<<: *adaptive, name: tie_w1_gall, tie_eps_w: 0.01, tie_max_contenders: 1000000}
+  - {<<: *adaptive, name: rel_0.1, eps_rel: 0.001}
+  - {<<: *adaptive, name: rel_1, eps_rel: 0.01}
