@@ -99,7 +99,55 @@ def plot(agg: dict[tuple, dict[str, Any]], path: Path) -> None:
 def run(cfg: dict[str, Any], run_dir: Path | None = None) -> None:
     for d in cfg["run_dirs"]:
         rd = Path(d)
+        if cfg.get("mode", "cold") == "greedy":
+            write_greedy_md(greedy_totals(load(rd)), rd / "bucket_greedy_summary.md")
+            print(f"wrote {rd / 'bucket_greedy_summary.md'}")
+            continue
         agg = aggregate(load(rd))
         write_md(agg, rd / "bucket_screen_summary.md")
         plot(agg, rd / "bucket_screen.pdf")
         print(f"wrote {rd / 'bucket_screen_summary.md'}")
+
+
+def greedy_totals(recs: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    """Per seed totals over greedy steps (062): solve-count and wall ratios, checks."""
+    by: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for r in recs:
+        by[r["seed"]].append(r)
+    out = {}
+    for seed, rs in sorted(by.items()):
+        rs = sorted(rs, key=lambda r: r["step"])
+        k = rs[0]["k"]
+        solves = k + sum(r["n_eval"] for r in rs)
+        plain = sum(r["pool"] for r in rs)
+        out[seed] = {
+            "steps": len(rs),
+            "rhs_ratio": solves / plain,
+            "wall_ratio": (sum(r["bucket0_seconds"] + r["screened_seconds"] for r in rs))
+            / sum(r["unscreened_seconds"] for r in rs),
+            "eval_per_step": [r["n_eval"] for r in rs],
+            "violations": int(sum(r["violations"] for r in rs)),
+            "all_same_pick": all(r["same_pick"] for r in rs),
+            "drift": max(r.get("carry_drift_max_rel", 0.0) for r in rs),
+        }
+    return out
+
+
+def write_greedy_md(tot: dict[int, dict[str, Any]], path: Path) -> None:
+    rows = [
+        f"| {s} | {t['steps']} | {t['rhs_ratio']:.3f} | {t['wall_ratio']:.3f} | "
+        f"{' '.join(map(str, t['eval_per_step']))} | {t['violations']} | {t['all_same_pick']} "
+        f"| {t['drift']:.1e} |"
+        for s, t in tot.items()
+    ]
+    r = np.array([t["rhs_ratio"] for t in tot.values()])
+    path.write_text(
+        "Totals over greedy steps. rhs ratio = (k + sum evaluated) / (sum pool sizes); "
+        "wall ratio = (bucket solves + screened steps) / (unscreened steps); "
+        "factor time excluded (same for both).\n\n"
+        "| seed | steps | rhs ratio | wall ratio | evaluated per step | violations | same picks "
+        "| carried-Z drift |\n|---|---|---|---|---|---|---|---|\n"
+        + "\n".join(rows)
+        + f"\n\nrhs ratio mean {r.mean():.3f} [min {r.min():.3f}, max {r.max():.3f}]"
+        + f" over {r.size} seeds\n"
+    )

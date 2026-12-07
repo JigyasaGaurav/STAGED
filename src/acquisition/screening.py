@@ -81,3 +81,15 @@ def screened_argmax(
         if g[j] > best_g:
             best_i, best_g = int(idx[j]), float(g[j])
     return best_i, best_g, n_eval
+
+
+def update_buckets(
+    Z: np.ndarray, H: np.ndarray, s_j: np.ndarray, j: int, sigma2: float
+) -> np.ndarray:
+    """Bucket solves after observing j: A' = A + e_j e_j' / sigma2 (Sherman-Morrison).
+
+    A'^-1 = A^-1 - s_j s_j' / (sigma2 + s_j[j]), s_j = A^-1 e_j, so
+    z_b' = z_b - s_j (h_b' s_j) / (sigma2 + s_j[j]). Z, H: (n, k); s_j: (n,) -> (n, k).
+    """
+    c = H.T @ s_j  # (k,) bucket sums of the picked column
+    return Z - np.outer(s_j, c / (sigma2 + s_j[j]))

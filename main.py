@@ -81,6 +81,12 @@ def _bucket_screen(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _bucket_greedy(cfg, run_dir):
+    from src.experiments.bucket_greedy import run
+
+    run(cfg, run_dir)
+
+
 def _bucket_screen_summary(cfg, run_dir):
     from src.analysis.bucket_screen_summary import run
 
@@ -90,6 +96,7 @@ def _bucket_screen_summary(cfg, run_dir):
 TASKS = {
     "acquire": _acquire,
     "bucket_screen": _bucket_screen,
+    "bucket_greedy": _bucket_greedy,
     "bucket_screen_summary": _bucket_screen_summary,
     "summarize": _summarize,
     "compare": _compare,

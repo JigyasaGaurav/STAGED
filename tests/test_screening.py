@@ -94,3 +94,37 @@ def test_summary_aggregate_by_hand() -> None:
     row = aggregate(recs)[(0.1, "all", 4, 8)]
     assert row["pruned_oracle"] == (0.375, 0.25, 0.5)
     assert row["wins_rhs"] == 1 and row["n_seeds"] == 2 and row["all_same_pick"]
+
+
+def test_update_buckets_matches_fresh_solve_and_stays_valid() -> None:
+    from src.acquisition.screening import update_buckets
+
+    rng = np.random.default_rng(7)
+    A = _random_problem(rng)
+    n, sigma2 = A.shape[0], 0.5
+    targets = rng.choice(n, 30, replace=False)
+    H = bucket_rhs(n, targets, 6, rng)
+    Ad = A.toarray()
+    Z = np.linalg.solve(Ad, H)
+    for j in (3, 17, 41):  # three greedy observations in a row
+        s_j = np.linalg.solve(Ad, np.eye(n)[:, j])
+        Z = update_buckets(Z, H, s_j, j, sigma2)
+        Ad[j, j] += 1.0 / sigma2
+        np.testing.assert_allclose(Z, np.linalg.solve(Ad, H), atol=1e-12)
+    S = np.linalg.inv(Ad)
+    cand = np.arange(n)
+    g = exact_scores(S, cand, targets, sigma2)
+    assert np.all(bucket_upper_bounds(Z, cand, np.diag(Ad), sigma2) >= g * (1 - 1e-12))
+
+
+def test_greedy_totals_by_hand() -> None:
+    from src.analysis.bucket_screen_summary import greedy_totals
+
+    rs = [
+        {"seed": 1, "step": s, "k": 4, "n_eval": e, "pool": p, "bucket0_seconds": b,
+         "screened_seconds": 1.0, "unscreened_seconds": 4.0, "violations": 0, "same_pick": True}
+        for s, e, p, b in [(0, 2, 10, 0.5), (1, 4, 9, 0.0)]
+    ]  # fmt: skip
+    t = greedy_totals(rs)[1]
+    assert t["rhs_ratio"] == (4 + 2 + 4) / 19 and t["wall_ratio"] == 2.5 / 8.0
+    assert t["eval_per_step"] == [2, 4] and t["drift"] == 0.0
