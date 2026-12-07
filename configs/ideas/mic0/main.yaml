@@ -1,0 +1,16 @@
+# 061 mic0 (queue 143, subtree A, parent 059): modified incomplete Cholesky MIC(0) (dropped fill moved
+# to the diagonal, row sums kept: M 1 = A 1) on the 059 harness, to complete the textbook ladder
+# Jacobi -> IC(0) -> MIC(0) -> AMG. Same problems, seeds, pool 64 cold-step columns, rtol 1e-9.
+# Hypotheses fixed before the sweep (agent doc 061):
+#   H1 MIC(0) iteration growth from tau 0.1 to 0.0035 (mean matvecs ratio) < 0.6x IC(0)'s, in 2D and 3D.
+#   H2 tau 0.0035: MIC(0) matvecs < IC(0)'s in both 2D and 3D (all seeds).
+#   H3 AMG total (setup + wall) still < MIC(0)'s at tau 0.0035 (>= 2/3 seeds, both dims).
+#   H4 every column's true relative residual <= 1e-8 (certificate unchanged).
+base: ../block-cg/_base.yaml
+widths: []
+preconds:
+  - {kind: jacobi}
+  - {kind: ic0}
+  - {kind: mic0, omega: 1.0}
+  - {kind: amg, max_coarse: 10}
+output: {idea: mic0, exp_name: d2s256_d3s40_tau0.1-0.0035_p64_jacobi-ic0-mic0-amg}
