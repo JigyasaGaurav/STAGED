@@ -1,0 +1,8 @@
+# 073 selinv-jit: size trend n 4k/8k/16k/65k of the cold step with the JIT sweep (compare 069's table).
+task: selinv_summary
+out_dir: results/selinv-jit/20261207/conus_n65536_tau0.0035_all_p4096_h0.1
+run_dirs:
+  - results/selinv-jit/20261207/conus_n4096_tau0.0035_all_p2048_h0.1
+  - results/selinv-jit/20261207/conus_n8192_tau0.0035_all_p4096_h0.1
+  - results/selinv-jit/20261207/conus_n16384_tau0.0035_all_p4096_h0.1
+  - results/selinv-jit/20261207/conus_n65536_tau0.0035_all_p4096_h0.1
