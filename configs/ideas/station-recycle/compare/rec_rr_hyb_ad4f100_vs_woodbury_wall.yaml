@@ -1,0 +1,7 @@
+base: ../../../analysis/compare.yaml
+run_dirs: [results/station-recycle/20261206/conus_n65k_tau0.1_p256_k10, results/station-recycle/20261206/conus_n65k_tau0.0035_p256_k10]
+method_a: rec_rr_hyb_ad4f100
+method_b: woodbury_mmd
+metric: wall_seconds
+sum_steps: true
+steps: null
