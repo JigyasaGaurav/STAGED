@@ -103,10 +103,16 @@ def run(cfg: dict[str, Any], run_dir: Path | None = None) -> None:
             write_greedy_md(greedy_totals(load(rd)), rd / "bucket_greedy_summary.md")
             print(f"wrote {rd / 'bucket_greedy_summary.md'}")
             continue
-        agg = aggregate(load(rd))
+        recs = load(rd)
+        fixed = [r for r in recs if isinstance(r["k"], int)]
+        auto = [r for r in recs if not isinstance(r["k"], int)]
+        agg = aggregate(fixed)
         write_md(agg, rd / "bucket_screen_summary.md")
         plot(agg, rd / "bucket_screen.pdf")
         print(f"wrote {rd / 'bucket_screen_summary.md'}")
+        if auto:
+            write_auto_md(auto_vs_oracle(auto, fixed), rd / "bucket_auto_summary.md")
+            print(f"wrote {rd / 'bucket_auto_summary.md'}")
 
 
 def greedy_totals(recs: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
@@ -155,4 +161,68 @@ def write_greedy_md(tot: dict[int, dict[str, Any]], path: Path) -> None:
         + "\n".join(rows)
         + f"\n\nrhs ratio mean {r.mean():.3f} [min {r.min():.3f}, max {r.max():.3f}]"
         + f" over {r.size} seeds\n"
+    )
+
+
+def auto_vs_oracle(
+    auto: list[dict[str, Any]], fixed: list[dict[str, Any]]
+) -> dict[tuple, dict[str, Any]]:
+    """(tau, targets, pool, rule) -> auto rhs ratio per seed vs the best fixed k (queue 145).
+
+    Oracle = the fixed k with the lowest mean rhs ratio over seeds in that cell (chosen with
+    hindsight), floored at 1.0 (plain evaluation is always available).
+    """
+    fx: dict[tuple, dict[int, dict[int, float]]] = defaultdict(lambda: defaultdict(dict))
+    for r in fixed:
+        fx[(r["gp.tau"], r["targets.kind"], r["pool"])][r["k"]][r["seed"]] = r["ratio_rhs"]
+    groups: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    for r in auto:
+        groups[(r["gp.tau"], r["targets.kind"], r["pool"], r["k"])].append(r)
+    out = {}
+    for (t, tg, P, rule), rs in sorted(groups.items()):
+        rs = sorted(rs, key=lambda r: r["seed"])
+        cell = fx.get((t, tg, P), {})
+        k_or = min(cell, key=lambda k: np.mean(list(cell[k].values()))) if cell else None
+        oracle = [min(1.0, cell[k_or][r["seed"]]) if k_or else 1.0 for r in rs]
+        rhs = [r["ratio_rhs"] for r in rs]
+        out[(t, tg, P, rule)] = {
+            "seeds": [r["seed"] for r in rs], "k_chosen": [r["k_chosen"] for r in rs],
+            "rhs": rhs, "wall": [r["ratio_solve"] for r in rs], "oracle_k": k_or,
+            "oracle": oracle, "vs_oracle": [a / o for a, o in zip(rhs, oracle, strict=True)],
+            "violations": int(sum(r["violations"] for r in rs)),
+            "all_same_pick": all(r["same_pick"] for r in rs),
+        }  # fmt: skip
+    return out
+
+
+def write_auto_md(rows: dict[tuple, dict[str, Any]], path: Path) -> None:
+    def f(v: list[float]) -> str:
+        return " ".join(f"{x:.3f}" for x in v)
+
+    body = [
+        f"| {t} | {tg} | {P} | {rule} | {' '.join(map(str, r['k_chosen']))} | {f(r['rhs'])} "
+        f"| {f(r['wall'])} | {r['oracle_k']} | {f(r['oracle'])} | {f(r['vs_oracle'])} "
+        f"| {r['violations']} | {r['all_same_pick']} |"
+        for (t, tg, P, rule), r in rows.items()
+    ]
+    stats = []
+    for rule in sorted({k[3] for k in rows}):
+        rr = [r for k, r in rows.items() if k[3] == rule]
+        allr = np.array([x for r in rr for x in r["rhs"]])
+        vso = np.array([x for r in rr for x in r["vs_oracle"]])
+        stats.append(
+            f"{rule}: max rhs ratio {allr.max():.3f}; auto/oracle max {vso.max():.3f}, "
+            f"median {np.median(vso):.3f} over {vso.size} (cell, seed) pairs"
+        )
+    path.write_text(
+        "Auto bucket count (queue 145). Per seed values. rhs ratio = (pilot + k + evaluated) / "
+        "pool; wall = measured (pilot + buckets + evaluated) / all pool solves. Oracle = best "
+        "fixed k by mean rhs ratio in the cell (hindsight), floored at 1.0. k 0 = skipped.\n\n"
+        "| tau | targets | pool | rule | k chosen | rhs ratio | wall ratio | oracle k "
+        "| oracle rhs | auto / oracle | violations | same pick |\n"
+        "|---|---|---|---|---|---|---|---|---|---|---|---|\n"
+        + "\n".join(body)
+        + "\n\n"
+        + "\n".join(f"- {x}" for x in stats)
+        + "\n"
     )

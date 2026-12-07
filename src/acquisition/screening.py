@@ -21,6 +21,7 @@ from collections.abc import Callable
 
 import numpy as np
 import scipy.sparse as sp
+from scipy.stats import norm
 
 
 def bucket_rhs(n: int, targets: np.ndarray, k: int, rng: np.random.Generator) -> np.ndarray:
@@ -62,25 +63,96 @@ def screened_argmax(
     ub: np.ndarray,
     exact: Callable[[np.ndarray], np.ndarray],
     batch: int,
+    init: tuple[int, float] | None = None,
 ) -> tuple[int, float, int]:
     """Exact argmax of g over candidates given ub >= g, evaluating as few as possible.
 
     Visits candidates in decreasing ub order, `batch` at a time, calling exact(idx) -> g[idx];
     stops when the next unvisited ub is below the best exact score so far (those cannot win).
+    init: (index, exact score) of an already-evaluated best (e.g. from a pilot); give the
+    evaluated candidates ub = -inf so they are not visited again.
     Returns (argmax index, best score, number of candidates evaluated).
     """
     order = np.argsort(-ub, kind="stable")
-    best_i, best_g, n_eval = -1, -np.inf, 0
+    best_i, best_g, n_eval = (-1, -np.inf, 0) if init is None else (int(init[0]), init[1], 0)
     for s in range(0, order.size, batch):
         if ub[order[s]] < best_g:
             break
         idx = order[s : s + batch]
+        idx = idx[ub[idx] > -np.inf]  # skip already-evaluated (pilot) entries in a mixed block
+        if idx.size == 0:
+            break
         g = exact(idx)
         n_eval += idx.size
         j = int(np.argmax(g))
         if g[j] > best_g:
             best_i, best_g = int(idx[j]), float(g[j])
     return best_i, best_g, n_eval
+
+
+def predicted_cost(
+    g_pilot: np.ndarray, neff_pilot: np.ndarray, k: int, n_rest: int, g_ref: float
+) -> tuple[float, float]:
+    """Predicted (solves, pruned fraction) of screening n_rest candidates with k buckets.
+
+    Uses E U_i ~ q_i (1 + N_eff_i / k) (060): pilot i is predicted pruned when
+    g_i (1 + N_eff_i / k) < g_ref, the predicted best score. g_pilot, neff_pilot: (m0,).
+    """
+    pruned = float(np.mean(g_pilot * (1.0 + neff_pilot / k) < g_ref))
+    return k + (1.0 - pruned) * n_rest, pruned
+
+
+def reference_score(g_pilot: np.ndarray, pool: int, kind: str) -> float:
+    """Predicted best score of the pool from the pilot (never below the pilot max).
+
+    pilot_max: max(g_pilot) (conservative: the pool max is larger).
+    lognormal: fit log g ~ N(mu, s^2) on the pilot, take the 1 - 1/pool quantile.
+    """
+    gmax = float(g_pilot.max())
+    if kind == "pilot_max":
+        return gmax
+    if kind == "lognormal":
+        lg = np.log(g_pilot)
+        q = float(np.exp(lg.mean() + lg.std(ddof=1) * norm.ppf(1.0 - 1.0 / pool)))
+        return max(gmax, q)
+    raise ValueError(f"unknown reference {kind!r}")
+
+
+def choose_buckets(
+    g_pilot: np.ndarray,
+    neff_pilot: np.ndarray,
+    pool: int,
+    rule: dict,
+) -> tuple[int, dict]:
+    """Bucket count from a pilot of exact columns; 0 means skip screening.
+
+    rule["kind"] == "predict": k in powers of two [k_min, pool / cap_div] minimizing
+      predicted_cost against reference_score(rule["ref"]); screen only if that cost
+      <= margin * (pool - m0).
+    rule["kind"] == "neff": k = c * median N_eff clipped to [k_min, pool / cap_div]; skip when
+      the predicted inflation 1 + N_eff / k exceeds the pilot spread max(g) / median(g).
+    Returns (k, info) with the prediction for logging.
+    """
+    m0 = g_pilot.size
+    n_rest = pool - m0
+    k_min, k_cap = int(rule.get("k_min", 16)), pool // int(rule.get("cap_div", 8))
+    if k_cap < k_min:
+        return 0, {"reason": "pool too small"}
+    if rule["kind"] == "predict":
+        g_ref = reference_score(g_pilot, pool, rule.get("ref", "pilot_max"))
+        grid = [k_min * 2**e for e in range(64) if k_min * 2**e <= k_cap]
+        costs = {k: predicted_cost(g_pilot, neff_pilot, k, n_rest, g_ref) for k in grid}
+        k = min(grid, key=lambda kk: costs[kk][0])
+        cost, pruned = costs[k]
+        info = {"pred_cost": cost, "pred_pruned": pruned, "pred_ratio": cost / n_rest,
+                "ref_over_pilot_max": g_ref / float(g_pilot.max())}  # fmt: skip
+        return (k if cost <= float(rule.get("margin", 0.8)) * n_rest else 0), info
+    if rule["kind"] == "neff":
+        neff = float(np.median(neff_pilot))
+        k = int(np.clip(round(float(rule.get("c", 1.0)) * neff), k_min, k_cap))
+        infl, spread = 1.0 + neff / k, float(g_pilot.max() / np.median(g_pilot))
+        return (k if infl <= spread else 0), {"pred_infl": infl, "pilot_spread": spread}
+    raise ValueError(f"unknown bucket rule {rule['kind']!r}")
 
 
 def update_buckets(

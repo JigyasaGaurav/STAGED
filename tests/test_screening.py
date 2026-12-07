@@ -152,3 +152,60 @@ def test_split_buckets_matches_fresh_partition_and_tightens() -> None:
     ub1 = bucket_upper_bounds(Z2, cand, A.diagonal(), 0.5)
     g = exact_scores(np.linalg.inv(Ad), cand, targets, 0.5)
     assert np.all(ub1 <= ub0 * (1 + 1e-12)) and np.all(ub1 >= g * (1 - 1e-12))
+
+
+def test_choose_buckets_known_answers() -> None:
+    from src.acquisition.screening import choose_buckets, predicted_cost, reference_score
+
+    # pilot: one strong column (g 1) and three weak ones (g 0.1, N_eff 10)
+    g = np.array([1.0, 0.1, 0.1, 0.1])
+    neff = np.array([10.0, 10.0, 10.0, 10.0])
+    # k 16: weak ub 0.1 * (1 + 10/16) = 0.1625 < 1 -> 3/4 pruned; cost 16 + 0.25 * 1020
+    assert predicted_cost(g, neff, 16, 1020, 1.0) == (16 + 0.25 * 1020, 0.75)
+    k, info = choose_buckets(g, neff, 1024, {"kind": "predict", "k_min": 16, "margin": 0.8})
+    assert k == 16 and np.isclose(info["pred_ratio"], (16 + 255) / 1020)
+    # flat scores: nothing predicted pruned -> skip
+    k0, _ = choose_buckets(np.full(4, 0.5), neff, 1024, {"kind": "predict"})
+    assert k0 == 0
+    # neff rule: k = 2 * 10 -> clipped to k_min 16 ... cap 1024 / 8 = 128
+    k1, i1 = choose_buckets(g, np.full(4, 100.0), 1024, {"kind": "neff", "c": 2.0})
+    assert k1 == 128 and np.isclose(i1["pred_infl"], 1 + 100 / 128)  # spread 10 > 1.78
+    k2, _ = choose_buckets(np.full(4, 0.5), np.full(4, 100.0), 1024, {"kind": "neff", "c": 2.0})
+    assert k2 == 0  # spread 1 < inflation
+    assert choose_buckets(g, neff, 64, {"kind": "predict"})[0] == 0  # 64 / 8 < k_min
+    # lognormal reference: log g = (0, 0, 2, 2) -> mean 1, sd 2/sqrt(3); 1 - 1/1024 quantile
+    gl = np.exp(np.array([0.0, 0.0, 2.0, 2.0]))
+    want = np.exp(1.0 + 2.0 / np.sqrt(3.0) * 3.0973)  # Phi^-1(1 - 1/1024) = 3.0973
+    assert np.isclose(reference_score(gl, 1024, "lognormal"), want, rtol=1e-4)
+    assert reference_score(gl, 1024, "pilot_max") == gl.max()
+    # flat pilot: lognormal gives the pilot max (sd 0) -> still skip
+    k3, _ = choose_buckets(np.full(4, 0.5), neff, 1024, {"kind": "predict", "ref": "lognormal"})
+    assert k3 == 0
+
+
+def test_screened_argmax_with_pilot_init() -> None:
+    rng = np.random.default_rng(5)
+    g = rng.uniform(0, 1, 100)
+    ub = g + 0.01
+    pil = np.argsort(-g)[:3]  # pilot already holds the top 3 exactly
+    ub[pil] = -np.inf
+    i, best, n_eval = screened_argmax(ub, lambda j: g[j], 4, init=(int(pil[0]), float(g[pil[0]])))
+    assert i == int(np.argmax(g)) and best == g.max() and n_eval == 0
+
+
+def test_auto_vs_oracle_by_hand() -> None:
+    from src.analysis.bucket_screen_summary import auto_vs_oracle
+
+    c = {"gp.tau": 0.1, "targets.kind": "all", "pool": 8}
+    fixed = [
+        {**c, "k": 2, "seed": 1, "ratio_rhs": 0.5}, {**c, "k": 2, "seed": 2, "ratio_rhs": 1.5},
+        {**c, "k": 4, "seed": 1, "ratio_rhs": 0.75}, {**c, "k": 4, "seed": 2, "ratio_rhs": 0.75},
+    ]  # fmt: skip
+    auto = [
+        {**c, "k": "auto:p", "seed": s, "k_chosen": 4, "ratio_rhs": 0.6, "ratio_solve": 0.6,
+         "violations": 0, "same_pick": True}
+        for s in (1, 2)
+    ]  # fmt: skip
+    r = auto_vs_oracle(auto, fixed)[(0.1, "all", 8, "auto:p")]
+    assert r["oracle_k"] == 4 and r["oracle"] == [0.75, 0.75]  # means 1.0 vs 0.75
+    assert np.allclose(r["vs_oracle"], [0.8, 0.8])
