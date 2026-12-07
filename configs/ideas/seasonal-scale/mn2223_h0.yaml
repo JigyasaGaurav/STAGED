@@ -1,0 +1,5 @@
+# 139 seasonal-scale: mn2223, tau ML (warm) with 0 seasonal harmonic(s) on the signal amplitude (0 = baseline rerun
+# with per-season DJF/JJA fields).
+base: mn2223_base.yaml
+model: {common_mode: false, fit_tau: true, restarts: 3, maxiter: 3000, season: {harmonics: 0}}
+output: {root: results, idea: seasonal-scale, exp_name: mn2223_MN_fit2022_test2023_tauML_warm_season_h0}

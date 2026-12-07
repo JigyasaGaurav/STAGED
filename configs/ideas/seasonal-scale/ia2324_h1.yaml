@@ -1,0 +1,5 @@
+# 139 seasonal-scale: ia2324, tau ML (warm) with 1 seasonal harmonic(s) on the signal amplitude (0 = baseline rerun
+# with per-season DJF/JJA fields).
+base: ia2324_base.yaml
+model: {common_mode: false, fit_tau: true, restarts: 3, maxiter: 3000, season: {harmonics: 1}}
+output: {root: results, idea: seasonal-scale, exp_name: ia2324_IA_fit2023_test2024_tauML_warm_season_h1}

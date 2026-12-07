@@ -1,0 +1,6 @@
+# 139 seasonal-scale: panel mn2223 at the tau-ML optimum (045/047) as warm start; all variants share it.
+# Hypotheses fixed in agent doc 067 before runs. Data: GHCN-Daily (NOAA/NCEI, public domain), never committed.
+base: ../heldout-temps/mn.yaml
+taus: [0.002913]
+fit_x0: [0.105131, 3.869993]
+panel: {state: MN, train: ["2022-01-01", "2022-12-31"], test: ["2023-01-01", "2023-12-31"]}
