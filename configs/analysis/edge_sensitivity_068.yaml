@@ -1,0 +1,6 @@
+# 068 edge-adjoint: per-panel summaries (hypotheses in agent doc 068, fixed before runs).
+task: edge_sensitivity_summary
+run_dirs:
+  - results/edge-adjoint/20261207/mn2324_MN_fit2023_tauML_k10_eps1-5-10_r5
+  - results/edge-adjoint/20261207/mn2223_MN_fit2022_tauML_k10_eps1-5-10_r5
+  - results/edge-adjoint/20261207/ia2324_IA_fit2023_tauML_k10_eps1-5-10_r5

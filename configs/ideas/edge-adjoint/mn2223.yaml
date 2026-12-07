@@ -1,0 +1,5 @@
+# 068 edge-adjoint: MN panel fit 2022 (047 tau-ML optimum).
+base: mn2324.yaml
+model: {s: 0.10513090294285, sigma2: 4.119992506280807, tau: 0.002912644025020592}
+panel: {state: MN, train: ["2022-01-01", "2022-12-31"], test: ["2023-01-01", "2023-12-31"]}
+output: {exp_name: mn2223_MN_fit2022_tauML_k10_eps1-5-10_r5}

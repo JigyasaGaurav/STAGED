@@ -1,0 +1,11 @@
+# 068 edge-adjoint (Codex 12-07c idea 1, subtree H, parent 018): adjoint edge-weight sensitivity of the
+# exact greedy pick on the real MN station panel (fit 2023), GP fixed at the 045 tau-ML optimum.
+# Hypotheses: agent doc 068 (fixed before runs). Data: GHCN-Daily (NOAA/NCEI, public domain), never committed.
+base: ../heldout-temps/mn.yaml
+task: edge_sensitivity
+model: {s: 0.10766729550732998, sigma2: 2.6601975578061654, tau: 0.003479225870268016}
+k: 10
+eps: [0.01, 0.05, 0.1]
+n_random: 5
+n_fd_edges: 5
+output: {root: results, idea: edge-adjoint, exp_name: mn2324_MN_fit2023_tauML_k10_eps1-5-10_r5}
