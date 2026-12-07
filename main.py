@@ -75,8 +75,22 @@ def _edge_profile(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _bucket_screen(cfg, run_dir):
+    from src.experiments.bucket_screen import run
+
+    run(cfg, run_dir)
+
+
+def _bucket_screen_summary(cfg, run_dir):
+    from src.analysis.bucket_screen_summary import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
+    "bucket_screen": _bucket_screen,
+    "bucket_screen_summary": _bucket_screen_summary,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
@@ -88,6 +102,7 @@ TASKS = {
     "edge_profile": _edge_profile,
 }
 ANALYSIS_TASKS = {
+    "bucket_screen_summary",
     "summarize",
     "compare",
     "crossover",

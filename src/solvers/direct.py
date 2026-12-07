@@ -37,11 +37,15 @@ class DirectFactor:
             c = cols[s : s + batch]
             E = np.zeros((n, c.size))
             E[c, np.arange(c.size)] = 1.0
-            if self.perm is None:
-                out[:, s : s + c.size] = self.lu.solve(E)  # type: ignore[attr-defined]
-            else:  # (P A P^T)(P x) = P e
-                Y = self.lu.solve(E[self.perm])  # type: ignore[attr-defined]
-                out[self.perm, s : s + c.size] = Y
+            out[:, s : s + c.size] = self.solve(E)
+        return out
+
+    def solve(self, B: np.ndarray) -> np.ndarray:
+        """Return A^{-1} B for a dense (n, k) right-hand side."""
+        if self.perm is None:
+            return self.lu.solve(B)  # type: ignore[attr-defined]
+        out = np.empty_like(B)
+        out[self.perm] = self.lu.solve(B[self.perm])  # (P A P^T)(P x) = P b
         return out
 
 

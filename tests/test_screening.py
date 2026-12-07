@@ -1,0 +1,96 @@
+"""Positive-bucket screening: known answer, validity on random partitions, exact argmax."""
+
+from __future__ import annotations
+
+import numpy as np
+import scipy.sparse as sp
+
+from src.acquisition.bounds import exact_scores
+from src.acquisition.screening import bucket_rhs, bucket_upper_bounds, is_m_matrix, screened_argmax
+from src.gp.model import laplacian
+
+
+def test_known_answer_separate_and_merged_buckets() -> None:
+    # A = [[3,-1],[-1,2]], A^-1 = [[2,1],[1,3]]/5, R = I, sigma2 = 1: g = (1/7, 1/4).
+    A = np.array([[3.0, -1.0], [-1.0, 2.0]])
+    S = np.linalg.inv(A)
+    cand, targets = np.array([0, 1]), np.array([0, 1])
+    g = exact_scores(S, cand, targets, 1.0)
+    assert np.allclose(g, [1 / 7, 1 / 4])
+    # separate buckets: U = q, ub = (3/20, 4/15); certified 1/4 prunes candidate 0
+    ub = bucket_upper_bounds(S @ np.eye(2), cand, np.diag(A), 1.0)
+    assert np.allclose(ub, [3 / 20, 4 / 15])
+    assert ub[0] < g[1]
+    # one merged bucket: z = (3/5, 4/5), ub_0 = 27/100 > 1/4, no pruning
+    ub1 = bucket_upper_bounds(S @ np.ones((2, 1)), cand, np.diag(A), 1.0)
+    assert np.isclose(ub1[0], 27 / 100)
+    assert ub1[0] > g[1]
+
+
+def _random_problem(rng: np.random.Generator, n: int = 60) -> sp.csr_matrix:
+    W = sp.random(n, n, density=0.08, random_state=rng, data_rvs=lambda s: rng.uniform(0.2, 2.0, s))
+    W = sp.triu(W, 1)
+    W = (W + W.T).tocsr()
+    obs = np.zeros(n)
+    obs[rng.choice(n, 5, replace=False)] = 2.0
+    return (laplacian(W) + sp.diags(0.05 + obs)).tocsr()
+
+
+def test_bounds_valid_for_every_random_partition_and_slack() -> None:
+    rng = np.random.default_rng(3407)
+    A = _random_problem(rng)
+    assert is_m_matrix(A)
+    n = A.shape[0]
+    S = np.linalg.inv(A.toarray())
+    cand, targets = np.arange(n), rng.choice(n, 25, replace=False)
+    g = exact_scores(S, cand, targets, 0.5)
+    for k in (1, 3, 7, 25):
+        H = bucket_rhs(n, targets, k, rng)
+        assert np.allclose(H.sum(axis=1)[targets], 1.0) and H.sum() == targets.size
+        Z = S @ H  # (n, k)
+        ub = bucket_upper_bounds(Z, cand, A.diagonal(), 0.5)
+        assert np.all(ub >= g * (1 - 1e-12))
+        # perturbed Z with slack = max error stays valid
+        E = rng.uniform(-1e-3, 1e-3, Z.shape)
+        ub_s = bucket_upper_bounds(Z + E, cand, A.diagonal(), 0.5, slack=np.full(Z.shape[1], 1e-3))
+        assert np.all(ub_s >= g * (1 - 1e-12))
+    # k = |targets| gives U = q exactly
+    Z = S @ bucket_rhs(n, targets, targets.size, rng)
+    U = bucket_upper_bounds(Z, cand, A.diagonal(), 0.0) / A.diagonal()  # sigma2 0: ub = U A_ii
+    assert np.allclose(U, np.sum(S[targets, :] ** 2, axis=0))
+
+
+def test_not_m_matrix_detected() -> None:
+    assert not is_m_matrix(sp.csr_matrix(np.array([[2.0, 0.5], [0.5, 2.0]])))
+
+
+def test_screened_argmax_exact_and_prunes() -> None:
+    rng = np.random.default_rng(1)
+    g = rng.uniform(0, 1, 200)
+    ub = g + rng.uniform(0, 0.05, 200)
+    calls: list[int] = []
+
+    def exact(idx: np.ndarray) -> np.ndarray:
+        calls.append(idx.size)
+        return g[idx]
+
+    i, best, n_eval = screened_argmax(ub, exact, 4)
+    assert i == int(np.argmax(g)) and best == g.max()
+    assert n_eval == sum(calls) < 200
+    # a useless bound evaluates everything and is still exact
+    i2, _, n2 = screened_argmax(np.full(200, 2.0), lambda j: g[j], 16)
+    assert i2 == int(np.argmax(g)) and n2 == 200
+
+
+def test_summary_aggregate_by_hand() -> None:
+    from src.analysis.bucket_screen_summary import aggregate
+
+    base = {"gp.tau": 0.1, "targets.kind": "all", "k": 4, "pool": 8, "violations": 0,
+            "n_eval": 2, "infl_median": 2.0, "neff_median": 10.0, "ratio_solve": 0.5}  # fmt: skip
+    recs = [
+        {**base, "seed": 1, "pruned_oracle": 0.5, "ratio_rhs": 0.75, "same_pick": True},
+        {**base, "seed": 2, "pruned_oracle": 0.25, "ratio_rhs": 1.25, "same_pick": True},
+    ]
+    row = aggregate(recs)[(0.1, "all", 4, 8)]
+    assert row["pruned_oracle"] == (0.375, 0.25, 0.5)
+    assert row["wins_rhs"] == 1 and row["n_seeds"] == 2 and row["all_same_pick"]
