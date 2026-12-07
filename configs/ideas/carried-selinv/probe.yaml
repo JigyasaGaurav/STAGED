@@ -1,0 +1,5 @@
+# One-seed timing probe for 071 (n 8k, 3 steps).
+base: conus_n8k.yaml
+seeds: [3407]
+output: {exp_name: probe2_conus_n8192_steps3}
+greedy: {steps: 3}
