@@ -56,7 +56,50 @@ def plot(res: list[dict[str, Any]], path: Path) -> None:
     plt.close(fig)
 
 
+def greedy_rows(run_dir: Path) -> list[dict[str, Any]]:
+    """All `selinv_greedy` records of a run dir (any metrics*.jsonl shard)."""
+    rows: list[dict[str, Any]] = []
+    for path in sorted(run_dir.glob("metrics*.jsonl")):
+        with path.open() as f:
+            rows.extend(json.loads(x) for x in f if x.strip())
+    return rows
+
+
+def greedy_table(rows: list[dict[str, Any]]) -> str:
+    """Per seed: total wall per method, ratios, contenders per step, checks (071)."""
+    by: dict[int, dict[str, dict[str, Any]]] = {}
+    for r in rows:
+        by.setdefault(r["seed"], {})[r["method"]] = r
+    lines = [
+        "| seed | n | fresh s | carried s | selinv s | selinv/carried | selinv/fresh "
+        "| carried/fresh | contenders per step | same picks | viol | carried drift |",
+        "|" + "---|" * 12,
+    ]
+    rat = []
+    for seed, m in sorted(by.items()):
+        f, c, s = m["direct_fresh"], m["direct_carried"], m["selinv_carried"]
+        rat.append((s["ratio_vs_carried"], s["ratio_vs_fresh"], c["ratio_vs_fresh"]))
+        lines.append(
+            f"| {seed} | {f['n']} | {f['total_seconds']:.2f} | {c['total_seconds']:.2f} "
+            f"| {s['total_seconds']:.2f} | {s['ratio_vs_carried']:.3f} | {s['ratio_vs_fresh']:.3f} "
+            f"| {c['ratio_vs_fresh']:.3f} | {' '.join(map(str, s['contenders']))} "
+            f"| {c['same_picks'] and s['same_picks']} | {s['bound_violations']} "
+            f"| {c['carried_q_max_rel_drift']:.1e} |"
+        )
+    a = np.array(rat)  # (seeds, 3)
+    lines.append(
+        f"\nmean selinv/carried {a[:, 0].mean():.3f}, selinv/fresh {a[:, 1].mean():.3f}, "
+        f"carried/fresh {a[:, 2].mean():.3f} over {len(rat)} seeds"
+    )
+    return "\n".join(lines) + "\n"
+
+
 def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
+    if cfg.get("mode") == "greedy":
+        for rd in cfg["run_dirs"]:
+            (Path(rd) / "selinv_greedy_summary.md").write_text(greedy_table(greedy_rows(Path(rd))))
+            print(f"wrote {rd}/selinv_greedy_summary.md")
+        return
     res = summarize(cfg["run_dirs"])
     out = Path(cfg["out_dir"])
     write_json(out / "selinv_summary.json", res)
