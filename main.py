@@ -51,8 +51,15 @@ def _polish_horizon(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _block_cg(cfg, run_dir):
+    from src.experiments.block_cg_study import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
     "acquire": _acquire,
+    "block_cg": _block_cg,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
