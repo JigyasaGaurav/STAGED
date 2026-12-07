@@ -1,0 +1,5 @@
+# Control for H1-H3: uniform random points, same n and k (global bandwidth = local for uniform density).
+base: _base.yaml
+output: {exp_name: uniform_knn_n65k_k8_tau0.1-0.0035_p64}
+problem:
+  graph: {kind: knn, n: 65536, k: 8, lengthscale_factor: 1.0}

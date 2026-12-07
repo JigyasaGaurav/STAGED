@@ -1,0 +1,6 @@
+base: _base.yaml
+output: {exp_name: conus_n65k_k8_local_tau0.1-0.0035_p64}
+problem:
+  graph: {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, id_prefix: US, box: [24.5, 49.5, -125.0, -66.5],
+          projection: sphere, min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local,
+          max_nodes: 65536, subsample_seed: 0}

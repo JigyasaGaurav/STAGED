@@ -1,0 +1,33 @@
+# 055 station-scale (queue 124 + 129, subtree C/D, parent 053). Does the real GHCN station layout
+# (contiguous US, 75.7k de-duplicated sites; here a fixed 65,536-site subsample to match 053's n)
+# behave like a local grid or like 053's small-world grid for direct fill and for the
+# support-graph preconditioner? Profile (edge_profile run): 33% of real kNN edges are > 1.5x the
+# median length (density varies), but the longest is 0.04 of the domain (grid_long 5%: 1.25).
+# Hypotheses fixed before the sweep (agent doc 055):
+#   H1 METIS Cholesky flops of the real graph <= 2x those of a uniform kNN graph, same n and k.
+#   H2 tau 0.1: METIS direct wall < certified Jacobi and AMG wall on the real graph (all seeds).
+#   H3 support r1.5 (median-ratio rule) drops >= 25% of real edges and gains nothing:
+#      support_lump r1.5 wall >= 0.9x METIS direct (053 grid_long 65k/5%: 0.45x).
+#   H4 every pick certified and equal to the referee's.
+task: acquire
+seeds: [3407, 3408, 3409]
+greedy_steps: 1
+save_traces: false
+output: {root: results, idea: station-scale, exp_name: CHANGE_ME}
+problem:
+  # graph: set per config (stations_knn or knn control)
+  gp: {tau: 0.1, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 64}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+direct: {name: metis_ref, ordering: ND_METIS, batch: 256, nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}}
+methods:
+  - {name: cert_jacobi, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: cert_amg, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: amg, max_coarse: 10}}
+  - {name: cert_support_lump, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: support, radius: 1.5, mode: lump, ordering: ND_METIS}}
+  - {name: cert_support_lump_r3, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: support, radius: 3.0, mode: lump, ordering: ND_METIS}}
+sweep:
+  gp.tau: [0.1, 0.0035]
