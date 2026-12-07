@@ -165,3 +165,16 @@ def test_fit_gp_recovers_regional_variance():
     fit = fit_gp(L, Y, 0.5, (1.0, 1.0, 1.0), restarts=3, maxiter=2000, B=B)
     assert abs(fit["s"] / 2.0 - 1) < 0.15 and abs(fit["v_r"] / 1.2 - 1) < 0.15
     assert fit["nll"] <= neg_loglik(C, 0.1, Y) + 1e-6
+
+
+def test_fit_gp_rejects_singular_tau_probe():
+    # 058: tau ~ 0 makes L + tau I exactly singular; the objective must return inf, not raise
+    # (two 058 runs crashed in np.linalg.inv before this guard).
+    m = 8
+    L = _chain_laplacian(m)
+    rng = np.random.default_rng(2)
+    Y = rng.multivariate_normal(np.zeros(m), prior_cov(L, 0.5, 1.0) + 0.1 * np.eye(m), size=300)
+    bad = fit_gp(L, Y, 0.5, (1.0, 1.0, 1e-300), fit_tau=True, maxiter=50)
+    assert bad["nll"] == np.inf
+    good = fit_gp(L, Y, 0.5, (1.0, 1.0, 0.5), fit_tau=True, maxiter=2000, restarts=2)
+    assert np.isfinite(good["nll"]) and abs(good["tau"] / 0.5 - 1) < 0.5

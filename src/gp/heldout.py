@@ -174,16 +174,17 @@ def fit_gp(
 
     def f(th: np.ndarray) -> float:
         p = unpack(th)
-        C = C1 / p["s"] if C1 is not None else _sym_inv(p["s"] * (L + p["tau"] * np.eye(m)))
-        if common_mode:
-            C = C + p["v_c"]
-        if BB is not None:
-            C = C + p["v_r"] * BB
         try:
+            C = C1 / p["s"] if C1 is not None else _sym_inv(p["s"] * (L + p["tau"] * np.eye(m)))
+            if common_mode:
+                C = C + p["v_c"]
+            if BB is not None:
+                C = C + p["v_r"] * BB
             return neg_loglik(C, p["sigma2"], Y)
         except (np.linalg.LinAlgError, sla.LinAlgError):
             # Nelder-Mead probes extreme log-parameters (s -> 0, v_c or tau^-1 -> 1e10) where
-            # C + sigma2 I loses positive definiteness in floating point; reject the point.
+            # C + sigma2 I loses positive definiteness in floating point, or tau -> 0 where
+            # L + tau I itself is singular (058 with regions); reject the point.
             return np.inf
 
     opts = {"xatol": 1e-4, "fatol": 1e-3, "maxiter": maxiter}
