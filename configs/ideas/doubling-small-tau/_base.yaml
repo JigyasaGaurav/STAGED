@@ -1,0 +1,9 @@
+# 066 doubling-small-tau (queue 152, subtree S, parent 064): the screening's honest limit. At tau 0.0035 with all
+# targets the response width N_eff ~ 2,500 (060), so bounds are ~1 + N_eff/k loose and nothing was pruned up to k 512.
+# Does 064's doubling, allowed to reach k 4096-8192 (> pool 4096, amortized over 20 greedy steps), ever pay?
+# Hypotheses fixed before the run (agent doc 066):
+#   H1 best config rhs ratio (k0 + evaluated + split solves) <= 0.5 over 20 steps in 3/3 seeds.
+#   H2 0 violations, exact picks, drift <= 1e-10.
+base: ../adaptive-buckets/_base.yaml
+problem: {gp: {tau: 0.0035}}
+output: {idea: doubling-small-tau, exp_name: CHANGE_ME}
