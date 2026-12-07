@@ -11,6 +11,8 @@ the exact greedy path on A0 = s(L + tau I) + sigma2^-1 diag(1_O) (failure.greedy
 budget k the test MSE at T of greedy and of `n_random` random k-designs from P, plus the model's
 predicted MSE (mean posterior variance at T + sigma2).
 045: optional `model.common_mode` (arrowhead precision) and `model.fit_tau` (see src.gp.heldout).
+110: optional `model.regions: {r, seed}`: r k-means clusters of station locations, each with its own
+offset of variance v_r (ML-fit); joint precision bordered by one column per region.
 """
 
 from __future__ import annotations
@@ -25,11 +27,12 @@ from src.acquisition.failure import greedy_picks
 from src.data.ghcn import parse_stations, project_km
 from src.data.ghcn_daily import inventory_ids, tmax_panel
 from src.gp.heldout import (
-    arrowhead_precision,
+    bordered_precision,
     design_mse,
     fit_gp,
     monthly_climatology,
     prior_cov,
+    region_indicator,
 )
 from src.gp.model import laplacian
 from src.graphs.build import _finish, knn_weights
@@ -79,7 +82,7 @@ def _design_row(
     """Test/train MSE at the targets and the model-predicted MSE for design S (+ existing obs)."""
     m, T, s2 = ctx["A0"].shape[0], ctx["T"], ctx["s2"]
     obs = np.sort(np.concatenate([ctx["obs0"], S])).astype(int)
-    Ap = ctx["A0"] + np.diag(np.isin(np.arange(m), S) / s2)  # (m(+1), m(+1)); node c never observed
+    Ap = ctx["A0"] + np.diag(np.isin(np.arange(m), S) / s2)  # offset nodes never observed
     pv = np.diag(np.linalg.inv(Ap))[T]  # posterior variances at the targets
     return {"budget": k, "design": design, "rep": rep,
             "mse_test": design_mse(ctx["C"], s2, obs, T, ctx["panel"]["Yte"]),
@@ -102,26 +105,39 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
     print(f"[{time.perf_counter() - t0:6.1f}s] panel m={m}", flush=True)
     mc = cfg.get("model", {})
     common_mode, fit_tau = bool(mc.get("common_mode", False)), bool(mc.get("fit_tau", False))
+    rc = mc.get("regions")  # None -> no regional modes (043/045 behaviour)
+    B = None if not rc else region_indicator(panel["pts"], int(rc["r"]), int(rc.get("seed", 0)))
+    if B is not None:
+        sizes = B.sum(axis=0).astype(int).tolist()
+        print(f"[{time.perf_counter() - t0:6.1f}s] regions sizes {sizes}", flush=True)
     for tau in [float(t) for t in cfg["taus"]]:  # fixed tau, or the initial value if fit_tau
         floor = float(cfg.get("sigma2_floor", 0.0))
         x0 = [float(v) for v in cfg.get("fit_x0", [1.0, 1.0])]
         x0 += [tau] if fit_tau else []
         x0 += [float(mc.get("v_c0", 1.0))] if common_mode else []
+        x0 += [float(mc.get("v_r0", 1.0))] if B is not None else []
         fit = fit_gp(L, panel["Ytr"], tau, tuple(x0), floor, fit_tau, common_mode,
-                     int(mc.get("maxiter", 400)), int(mc.get("restarts", 0)))  # fmt: skip
-        s, s2, tau_f, v_c = fit["s"], fit["sigma2"], fit["tau"], fit["v_c"]
+                     int(mc.get("maxiter", 400)), int(mc.get("restarts", 0)), B)  # fmt: skip
+        s, s2, tau_f, v_c, v_r = fit["s"], fit["sigma2"], fit["tau"], fit["v_c"], fit["v_r"]
         fits[str(tau)] = {**fit, "nll_train": fit["nll"], "sigma2_floor": floor,
-                          "common_mode": common_mode, "fit_tau": fit_tau}  # fmt: skip
+                          "common_mode": common_mode, "fit_tau": fit_tau,
+                          "region_sizes": None if B is None else sizes}  # fmt: skip
         msg = f"tau {tau}: s {s:.4g} sigma2 {s2:.4g} tau_fit {tau_f:.4g} v_c {v_c:.4g}"
-        msg += f" nll {fit['nll']:.1f}"
+        msg += f" v_r {v_r:.4g} nll {fit['nll']:.1f}"
         print(f"[{time.perf_counter() - t0:6.1f}s] {msg} iters {fit['n_iter']}", flush=True)
         Q = s * (L + tau_f * np.eye(m))  # (m, m) sparse-pattern GMRF precision
         # ML can push v_c to ~0 when a tiny fitted tau already carries the common mode
         # (045 cm + tau ML); the arrowhead needs 1/v_c, so a negligible v_c means no offset node.
+        # Same rule for v_r (110): a negligible regional variance means no region nodes.
         use_cm = common_mode and v_c > 1e-8
+        use_reg = B is not None and v_r > 1e-8
         fits[str(tau)]["arrowhead_used"] = use_cm
-        Aprior = arrowhead_precision(Q, v_c) if use_cm else Q  # (m(+1), m(+1))
-        Cprior = prior_cov(L, tau_f, s, v_c)  # (m, m) f-marginal covariance
+        fits[str(tau)]["regions_used"] = use_reg
+        cols = ([np.ones((m, 1))] if use_cm else []) + ([B] if use_reg else [])
+        var = ([v_c] if use_cm else []) + ([v_r] * B.shape[1] if use_reg else [])
+        # (m(+p), m(+p)); p = 1 global offset + one node per region
+        Aprior = bordered_precision(Q, np.hstack(cols), np.array(var)) if cols else Q
+        Cprior = prior_cov(L, tau_f, s, v_c, B, v_r)  # (m, m) f-marginal covariance
         for seed in [int(x) for x in cfg["seeds"]]:
             if (tau, seed) in done:
                 continue

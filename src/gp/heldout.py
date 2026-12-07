@@ -74,27 +74,64 @@ def _sym_inv(A: np.ndarray) -> np.ndarray:
     return 0.5 * (Ainv + Ainv.T)
 
 
-def prior_cov(L: np.ndarray, tau: float, s: float, v_c: float = 0.0) -> np.ndarray:
-    """C = (s (L + tau I))^{-1} + v_c 1 1'  (m, m); v_c = 0 is the 043 model."""
+def region_indicator(pts: np.ndarray, r: int, seed: int) -> np.ndarray:
+    """(m, r) 0/1 membership of k-means clusters of station coordinates pts (m, 2) (110).
+
+    Uses only locations (known for every station), never measurements, so no train/test leakage.
+    Deterministic for a given seed; empty clusters are dropped, so the result may have < r columns.
+    """
+    from scipy.cluster.vq import kmeans2
+
+    _, lab = kmeans2(np.asarray(pts, dtype=float), int(r), minit="++", seed=int(seed))
+    B = (lab[:, None] == np.arange(int(r))[None, :]).astype(float)  # (m, r)
+    return B[:, B.sum(axis=0) > 0]
+
+
+def prior_cov(
+    L: np.ndarray,
+    tau: float,
+    s: float,
+    v_c: float = 0.0,
+    B: np.ndarray | None = None,
+    v_r: float = 0.0,
+) -> np.ndarray:
+    """C = (s (L + tau I))^{-1} + v_c 1 1' + v_r B B'  (m, m); v_c = v_r = 0 is the 043 model.
+
+    B (m, r): regional-mode membership (110); one independent offset per region, variance v_r.
+    """
     m = L.shape[0]
-    return _sym_inv(s * (L + tau * np.eye(m))) + v_c * np.ones((m, m))
+    C = _sym_inv(s * (L + tau * np.eye(m))) + v_c * np.ones((m, m))
+    if B is not None and v_r > 0:
+        C = C + v_r * (B @ B.T)
+    return C
+
+
+def bordered_precision(Q: np.ndarray, M: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Joint precision (m+p, m+p) of (f, c) for f | c ~ N(M c, Q^{-1}), c ~ N(0, diag(v)).
+
+    -log p = (f - Mc)' Q (f - Mc)/2 + c' diag(v)^{-1} c/2 gives
+        [[Q, -Q M], [-M'Q, M'Q M + diag(1/v)]];
+    its f-block marginal covariance is Q^{-1} + M diag(v) M' (Schur complement).
+    M (m, p), v (p,) > 0.
+    The border Q M is as sparse as Q's neighbourhood of each column's support.
+    """
+    m, p = M.shape
+    QM = Q @ M  # (m, p)
+    A = np.zeros((m + p, m + p))
+    A[:m, :m] = Q
+    A[:m, m:] = -QM
+    A[m:, :m] = -QM.T
+    A[m:, m:] = M.T @ QM + np.diag(1.0 / np.asarray(v, dtype=float))
+    return 0.5 * (A + A.T)
 
 
 def arrowhead_precision(Q: np.ndarray, v_c: float) -> np.ndarray:
-    """Joint precision (m+1, m+1) of (f, c) for f | c ~ N(c 1, Q^{-1}), c ~ N(0, v_c).
+    """Joint precision (m+1, m+1) of (f, c) for f | c ~ N(c 1, Q^{-1}), c ~ N(0, v_c) (045).
 
-    -log p = (f - c1)' Q (f - c1)/2 + c^2/(2 v_c) gives the arrowhead
-        [[Q, -Q 1], [-1'Q, 1'Q1 + 1/v_c]];
-    its f-block marginal covariance is Q^{-1} + v_c 1 1' (Schur complement). For Q = s(L + tau I)
-    the border Q 1 = s tau 1 because L 1 = 0.
+    Special case of `bordered_precision` with M = 1: [[Q, -Q 1], [-1'Q, 1'Q1 + 1/v_c]].
+    For Q = s(L + tau I) the border Q 1 = s tau 1 because L 1 = 0.
     """
-    m = Q.shape[0]
-    q1 = Q @ np.ones(m)  # (m,)
-    A = np.zeros((m + 1, m + 1))
-    A[:m, :m] = Q
-    A[:m, m] = A[m, :m] = -q1
-    A[m, m] = q1.sum() + 1.0 / v_c
-    return A
+    return bordered_precision(Q, np.ones((Q.shape[0], 1)), np.array([v_c]))
 
 
 def fit_gp(
@@ -107,10 +144,12 @@ def fit_gp(
     common_mode: bool = False,
     maxiter: int = 400,
     restarts: int = 0,
+    B: np.ndarray | None = None,
 ) -> dict[str, float]:
     """ML fit of the graph GP on training anomalies Y (days, m). -> dict(s, sigma2, tau, v_c, nll).
 
-    Parameters (log scale): s, sigma2 - floor, then tau if `fit_tau`, then v_c if `common_mode`.
+    Parameters (log scale): s, sigma2 - floor, then tau if `fit_tau`, then v_c if `common_mode`,
+    then v_r if a regional membership B (m, r) is given (110: C += v_r B B').
     With both flags off and `L` = L + tau I, tau = 0, this is exactly the 043 fit.
     x0 holds the initial values in the same order.
     restarts > 0 re-runs Nelder-Mead from the best point with a wide simplex (+0.5 in each log
@@ -118,16 +157,19 @@ def fit_gp(
     4-parameter fit stalls (045 synthetic test). restarts = 0 is the 043 behaviour.
     """
     names = ["s", "sigma2"] + (["tau"] if fit_tau else []) + (["v_c"] if common_mode else [])
+    names += ["v_r"] if B is not None else []
     if len(x0) != len(names):
         raise ValueError(f"x0 needs {len(names)} values for {names}, got {len(x0)}")
     m = L.shape[0]
     C1 = None if fit_tau else _sym_inv(L + tau * np.eye(m))  # (m, m) unit-scale covariance
+    BB = None if B is None else B @ B.T  # (m, m) regional co-membership
 
     def unpack(th: np.ndarray) -> dict[str, float]:
         p = dict(zip(names, np.exp(th), strict=True))
         p["sigma2"] = sigma2_floor + float(p["sigma2"])
         p.setdefault("tau", tau)
         p.setdefault("v_c", 0.0)
+        p.setdefault("v_r", 0.0)
         return p
 
     def f(th: np.ndarray) -> float:
@@ -135,6 +177,8 @@ def fit_gp(
         C = C1 / p["s"] if C1 is not None else _sym_inv(p["s"] * (L + p["tau"] * np.eye(m)))
         if common_mode:
             C = C + p["v_c"]
+        if BB is not None:
+            C = C + p["v_r"] * BB
         try:
             return neg_loglik(C, p["sigma2"], Y)
         except (np.linalg.LinAlgError, sla.LinAlgError):

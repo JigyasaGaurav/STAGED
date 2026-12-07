@@ -8,12 +8,14 @@ from scipy.stats import multivariate_normal
 from src.data.ghcn_daily import read_tmax
 from src.gp.heldout import (
     arrowhead_precision,
+    bordered_precision,
     design_mse,
     fit_gp,
     fit_scale_noise,
     neg_loglik,
     predict_targets,
     prior_cov,
+    region_indicator,
 )
 
 
@@ -103,3 +105,63 @@ def test_fit_gp_recovers_common_mode_and_tau():
         and np.isclose(f0["s"], s)
         and np.isclose(f0["sigma2"], s2)
     )
+
+
+def _chain_laplacian(m: int) -> np.ndarray:
+    W = np.eye(m, k=1) + np.eye(m, k=-1)
+    return np.diag(W.sum(axis=1)) - W
+
+
+def test_bordered_precision_marginal_and_arrowhead_case():
+    # 110: f-block of the bordered inverse is Q^-1 + M diag(v) M'; M = 1 is the 045 arrowhead.
+    m = 6
+    L = _chain_laplacian(m)
+    Q = 2.0 * (L + 0.3 * np.eye(m))
+    B = np.zeros((m, 2))
+    B[:3, 0] = B[3:, 1] = 1.0
+    M = np.hstack([np.ones((m, 1)), B])
+    A = bordered_precision(Q, M, np.array([0.7, 1.5, 1.5]))
+    ref = np.linalg.inv(Q) + 0.7 * np.ones((m, m)) + 1.5 * B @ B.T
+    assert np.allclose(np.linalg.inv(A)[:m, :m], ref)
+    assert np.allclose(ref, prior_cov(L, 0.3, 2.0, 0.7, B, 1.5))
+    q1 = Q @ np.ones(m)
+    arrow = np.block([[Q, -q1[:, None]], [-q1[None, :], np.array([[q1.sum() + 1 / 0.7]])]])
+    assert np.allclose(arrowhead_precision(Q, 0.7), arrow)
+
+
+def test_regional_offset_known_answer():
+    # Two regions {0,1,2} and {3,4,5}, huge v_r, weak GMRF: observing node 0 = 5 (sigma2 tiny)
+    # sets region 0's offset, so nodes 1, 2 predict ~5 and the other region stays near 0.
+    m = 6
+    L = _chain_laplacian(m)
+    L[2, 3] = L[3, 2] = 0.0  # cut the link between the regions
+    L[2, 2] -= 1.0
+    L[3, 3] -= 1.0
+    B = np.zeros((m, 2))
+    B[:3, 0] = B[3:, 1] = 1.0
+    C = prior_cov(L, 1.0, 1e3, 0.0, B, 1e4)
+    pred = predict_targets(C, 1e-6, np.array([0]), np.arange(1, m), np.array([[5.0] + [0.0] * 5]))
+    assert np.allclose(pred[0], [5, 5, 0, 0, 0], atol=1e-3)
+
+
+def test_region_indicator_partitions_two_blobs():
+    rng = np.random.default_rng(0)
+    pts = np.vstack([rng.normal(0, 1, (20, 2)), rng.normal(100, 1, (15, 2))])
+    B = region_indicator(pts, 2, seed=3)
+    assert B.shape == (35, 2) and np.all(B.sum(axis=1) == 1)
+    assert sorted(B.sum(axis=0).tolist()) == [15, 20]
+    assert len({tuple(r) for r in B[:20]}) == 1 and len({tuple(r) for r in B[20:]}) == 1
+    assert np.array_equal(B, region_indicator(pts, 2, seed=3))  # deterministic
+
+
+def test_fit_gp_recovers_regional_variance():
+    rng = np.random.default_rng(5)
+    m = 16
+    L = _chain_laplacian(m)
+    B = np.zeros((m, 4))
+    B[np.arange(m), np.arange(m) // 4] = 1.0
+    C = prior_cov(L, 0.5, 2.0, 0.0, B, 1.2)
+    Y = rng.multivariate_normal(np.zeros(m), C + 0.1 * np.eye(m), size=6000)
+    fit = fit_gp(L, Y, 0.5, (1.0, 1.0, 1.0), restarts=3, maxiter=2000, B=B)
+    assert abs(fit["s"] / 2.0 - 1) < 0.15 and abs(fit["v_r"] / 1.2 - 1) < 0.15
+    assert fit["nll"] <= neg_loglik(C, 0.1, Y) + 1e-6
