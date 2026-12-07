@@ -1,0 +1,6 @@
+# 066 doubling-small-tau: per-seed totals over 20 greedy steps at tau 0.0035, all targets.
+task: bucket_screen_summary
+mode: greedy
+run_dirs:
+  - results/doubling-small-tau/20261207/conus_n65k_tau0.0035_all_p4096_k128_double_trig0.05_kmax4096_steps20
+  - results/doubling-small-tau/20261207/conus_n65k_tau0.0035_all_p4096_k1024_double_trig0.05_kmax8192_steps20
