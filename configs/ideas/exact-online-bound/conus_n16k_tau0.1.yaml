@@ -1,0 +1,4 @@
+# 080 shard (hypotheses in conus_n8k.yaml).
+base: ../swap-audit/conus_n16k_tau0.1.yaml
+audit: {exact_bound: true}
+output: {idea: exact-online-bound, exp_name: conus_n16384_tau0.1_all_p4096_steps10_exactbound}

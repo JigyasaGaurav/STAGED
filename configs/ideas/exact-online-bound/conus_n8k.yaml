@@ -1,0 +1,9 @@
+# 080 exact-online-bound (queue 173, subtree B, parent 074): 074's audit cells plus the 031 online bound recomputed from EXACT
+# gains at every greedy prefix (audit.exact_bound), to tell bracket slack from the submodular bound's own slack.
+# Hypotheses fixed before runs:
+# H1 (queue 173): exact-gain bound lifts certified greedy/OPT from 0.70-0.90 to >= 0.9 in >= 2/3 runs.
+# H2 (Claude, from the 1% cold bracket width h_frac^2): bracket top-k term / exact top-k term <= 1.02 at every step in 15/15
+#    runs, so the exact bound changes greedy/OPT by < 0.02 and the limit is the submodular bound itself.
+base: ../swap-audit/conus_n8k.yaml
+audit: {exact_bound: true}
+output: {idea: exact-online-bound, exp_name: conus_n8192_tau0.0035_all_p4096_steps10_exactbound}
