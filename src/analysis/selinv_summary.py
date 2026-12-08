@@ -19,8 +19,7 @@ from src.utils.io import write_json
 def summarize(run_dirs: list[str]) -> list[dict[str, Any]]:
     out = []
     for rd in run_dirs:
-        with (Path(rd) / "metrics.jsonl").open() as f:
-            rows = sorted((json.loads(x) for x in f), key=lambda r: r["seed"])
+        rows = sorted(greedy_rows(Path(rd)), key=lambda r: r["seed"])  # any metrics*.jsonl shard
         ratio = np.array([r["ratio_selinv_direct"] for r in rows])  # (seeds,)
         out.append({"run_dir": rd, "n": rows[0]["n"], "pool": rows[0]["pool"],
                     "n_seeds": len(rows), "nnz_L": rows[0]["nnz_L"],
@@ -37,7 +36,7 @@ def summarize(run_dirs: list[str]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda r: r["n"])
 
 
-def plot(res: list[dict[str, Any]], path: Path) -> None:
+def plot(res: list[dict[str, Any]], path: Path, xlabel: str = "stations n") -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -49,7 +48,7 @@ def plot(res: list[dict[str, Any]], path: Path) -> None:
     ax.plot(
         n, [np.mean(r["t_selinv_total"]) for r in res], "s-", label="3 LDL' + selinv + contenders"
     )
-    ax.set(xscale="log", yscale="log", xlabel="stations n", ylabel="cold-step wall (s)")
+    ax.set(xscale="log", yscale="log", xlabel=xlabel, ylabel="cold-step wall (s)")
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(path)
@@ -103,7 +102,7 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
     res = summarize(cfg["run_dirs"])
     out = Path(cfg["out_dir"])
     write_json(out / "selinv_summary.json", res)
-    plot(res, out / "selinv_summary.pdf")
+    plot(res, out / "selinv_summary.pdf", str(cfg.get("xlabel", "stations n")))
     hdr = ("| n | pool | nnz(L) | selinv flops (1 sweep) | direct s | selinv path s "
            "| ratio (per seed) | contenders | same winner | bound viol |")  # fmt: skip
     lines = [hdr, "|" + "---|" * 10]
