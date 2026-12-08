@@ -128,3 +128,55 @@ def test_unknown_backend_raises() -> None:
     A = sp.csc_matrix(np.array([[2.0, -1.0], [-1.0, 2.0]]))
     with pytest.raises(ValueError):
         selected_inverse_diag(*ldl_natural(A), backend="nope")
+
+
+def test_supernode_partition_known_answers() -> None:
+    from src.solvers.selinv import supernode_partition
+
+    # dense 4x4 SPD: one supernode; tridiagonal: singletons except the last two columns
+    A = sp.csc_matrix(np.full((4, 4), -0.5) + 3.0 * np.eye(4))
+    assert supernode_partition(ldl_natural(A)[0]).tolist() == [0, 4]
+    T = sp.csc_matrix(sp.diags([-np.ones(4), 2.5 * np.ones(5), -np.ones(4)], [-1, 0, 1]))
+    assert supernode_partition(ldl_natural(T)[0]).tolist() == [0, 1, 2, 3, 5]
+
+
+def test_supernodal_matches_sparse_jit_and_inverse() -> None:
+    # 176: random order (heavy fill, many small supernodes) and nested dissection on a 3D grid
+    # (large separator supernodes); both must agree with the scalar kernel and the dense inverse
+    from src.solvers.ordering import metis_nested_dissection
+    from src.solvers.selinv import supernode_partition
+
+    assert np.allclose(
+        selected_inverse_diag(*ldl_natural(sp.csc_matrix([[2.0, -1.0], [-1.0, 2.0]])),
+                              backend="supernodal"), [2 / 3, 2 / 3])  # fmt: skip
+    side = 7
+    T = sp.diags([-np.ones(side - 1), 2 * np.ones(side), -np.ones(side - 1)], [-1, 0, 1])
+    I1 = sp.identity(side)
+    A = sp.csc_matrix(
+        sp.kron(sp.kron(T, I1), I1) + sp.kron(sp.kron(I1, T), I1) + sp.kron(sp.kron(I1, I1), T)
+        + 0.01 * sp.identity(side**3)
+    )  # fmt: skip
+    rng = np.random.default_rng(5)
+    for perm in (rng.permutation(side**3), metis_nested_dissection(A)):
+        Ap = sp.csc_matrix(A[perm][:, perm])
+        L, D = ldl_natural(Ap)
+        sn = supernode_partition(L)
+        assert np.diff(sn).max() > 1  # the test exercises multi-column supernodes
+        d_sn = selected_inverse_diag(L, D, backend="supernodal")
+        d_jit = selected_inverse_diag(L, D, backend="sparse_jit")
+        assert np.allclose(d_sn, d_jit, rtol=1e-11, atol=0)
+        assert np.allclose(d_sn, np.diag(np.linalg.inv(Ap.toarray())), rtol=1e-10, atol=0)
+
+
+def test_supernodal_ignores_structural_padding() -> None:
+    A = sp.csc_matrix(
+        np.array([[4.0, -1.0, 0, 0], [-1.0, 4.0, -1.0, 0], [0, -1.0, 4.0, -1.0], [0, 0, -1.0, 4.0]])
+    )
+    L, D = ldl_natural(A)
+    Lpad = sp.lil_matrix(L)
+    Lpad[3, 0] = 1.0
+    Lpad = sp.csc_matrix(Lpad)
+    Lpad.data[(Lpad.indices == 3) & (np.repeat(np.arange(4), np.diff(Lpad.indptr)) == 0)] = 0.0
+    assert np.allclose(
+        selected_inverse_diag(Lpad, D, backend="supernodal"), np.diag(np.linalg.inv(A.toarray()))
+    )

@@ -32,7 +32,7 @@ import scipy.sparse as sp
 from numba import njit
 from scipy.sparse.linalg import splu
 
-SELINV_BACKENDS = ("dense", "sparse_jit")
+SELINV_BACKENDS = ("dense", "sparse_jit", "supernodal")
 
 
 def ldl_natural(A: sp.spmatrix, check_tol: float = 1e-10) -> tuple[sp.csc_matrix, np.ndarray]:
@@ -57,6 +57,8 @@ def selected_inverse_diag(L: sp.csc_matrix, D: np.ndarray, backend: str = "dense
         return _selinv_dense(L, D)
     if backend == "sparse_jit":
         return _selinv_sparse(L, D)
+    if backend == "supernodal":
+        return _selinv_supernodal(L, D)
     raise ValueError(f"unknown selinv backend {backend!r}; choose from {SELINV_BACKENDS}")
 
 
@@ -131,12 +133,127 @@ def _takahashi_csc(ip, ix, lx, D):  # pragma: no cover - compiled
     return Cx
 
 
+def supernode_partition(L: sp.csc_matrix) -> np.ndarray:
+    """Start columns of maximal chains with nested patterns, (n_super + 1,) ending in n (176).
+
+    Columns j and j+1 share a supernode when struct(L[j+1:, j]) = {j+1} + struct(L[j+2:, j+1]),
+    so every column of a supernode s..e has the dense block s..e plus one shared row set R > e.
+    """
+    L = sp.csc_matrix(L)
+    L.sort_indices()
+    return _supernode_starts(L.indptr.astype(np.int64), L.indices.astype(np.int64), L.shape[0])
+
+
+@njit(cache=True)
+def _supernode_starts(ip, ix, n):  # pragma: no cover - compiled
+    starts = [0]
+    for j in range(n - 1):
+        cj, cn = ip[j + 1] - ip[j], ip[j + 2] - ip[j + 1]  # counts incl. diagonal
+        same = cj == cn + 1 and cj > 1 and ix[ip[j] + 1] == j + 1
+        if same:
+            for t in range(cn):
+                if ix[ip[j] + 1 + t] != ix[ip[j + 1] + t]:
+                    same = False
+                    break
+        if not same:
+            starts.append(j + 1)
+    starts.append(n)
+    return np.array(starts, dtype=np.int64)
+
+
+def _selinv_supernodal(L: sp.csc_matrix, D: np.ndarray) -> np.ndarray:
+    L = sp.csc_matrix(L)
+    L.sort_indices()
+    ip = L.indptr.astype(np.int64)
+    ix = L.indices.astype(np.int64)
+    n = D.size
+    if ip[-1] == 0 or not np.array_equal(ix[ip[:-1]], np.arange(n)):
+        raise ValueError("L must store its diagonal first in every column (lower triangular CSC)")
+    sn = _supernode_starts(ip, ix, n)
+    return _takahashi_supernodal(ip, ix, L.data.astype(np.float64), np.asarray(D, np.float64), sn)
+
+
+@njit(cache=True)
+def _takahashi_supernodal(ip, ix, lx, D, sn):  # pragma: no cover - compiled
+    """Block Takahashi per supernode J = s..e with shared rows R (Lin et al. 2011, Alg. 2):
+    Lhat = L_RJ L_JJ^{-1},  C_RJ = -C_RR Lhat,  C_JJ = L_JJ^{-T} D_J^{-1} L_JJ^{-1} - Lhat' C_RJ.
+    C is stored per supernode as a dense (w + |R|, w) block [C_JJ; C_RJ]; C_RR is gathered from
+    the blocks of the later supernodes that own R's columns (R is a clique of the filled graph).
+    """
+    n = D.size
+    ns = sn.size - 1
+    owner = np.empty(n, dtype=np.int64)  # column -> supernode
+    off = np.zeros(ns + 1, dtype=np.int64)  # offsets into the flat C store
+    for k in range(ns):
+        s, e = sn[k], sn[k + 1]
+        owner[s:e] = k
+        w = e - s
+        m = ip[s + 1] - ip[s] - w  # |R|: rows below the dense block
+        off[k + 1] = off[k] + (w + m) * w
+    Cflat = np.zeros(off[ns])
+    pos = -np.ones(n, dtype=np.int64)
+    diag = np.empty(n)
+    for k in range(ns - 1, -1, -1):
+        s, e = sn[k], sn[k + 1]
+        w = e - s
+        p0 = ip[s] + w  # start of R in column s
+        m = ip[s + 1] - p0
+        R = ix[p0 : ip[s + 1]]
+        Ljj = np.zeros((w, w))
+        Lrj = np.empty((m, w))
+        for c in range(w):
+            q = ip[s + c]
+            for t in range(w - c):  # rows s+c..e-1 of column s+c (dense by construction)
+                Ljj[c + t, c] = lx[q + t]
+            for t in range(m):
+                Lrj[t, c] = lx[q + w - c + t]
+        Linv = np.linalg.inv(Ljj)  # (w, w), unit lower triangular
+        Dinv = 1.0 / D[s:e]
+        Cjj = (Linv.T * Dinv) @ Linv  # (w, w): L_JJ^{-T} D_J^{-1} L_JJ^{-1}
+        blk = Cflat[off[k] : off[k + 1]].reshape(w + m, w)
+        if m > 0:
+            Lhat = Lrj @ Linv  # (m, w)
+            G = np.zeros((m, m))  # C_RR gathered
+            b = 0
+            while b < m:
+                kk = owner[R[b]]
+                sK, eK = sn[kk], sn[kk + 1]
+                wK = eK - sK
+                pK = ip[sK] + wK
+                mK = ip[sK + 1] - pK
+                for t in range(mK):
+                    pos[ix[pK + t]] = wK + t
+                bK = Cflat[off[kk] : off[kk + 1]].reshape(wK + mK, wK)
+                b1 = b
+                while b1 < m and R[b1] < eK:
+                    b1 += 1
+                for bb in range(b, b1):
+                    cb = R[bb] - sK
+                    for a in range(bb, m):
+                        r = R[a]
+                        la = r - sK if r < eK else pos[r]
+                        if la >= 0:
+                            v = bK[la, cb]
+                            G[a, bb] = v
+                            G[bb, a] = v
+                for t in range(mK):
+                    pos[ix[pK + t]] = -1
+                b = b1
+            Crj = -(G @ Lhat)  # (m, w)
+            Cjj -= Lhat.T @ Crj
+            blk[w:, :] = Crj
+        blk[:w, :] = Cjj
+        for c in range(w):
+            diag[s + c] = Cjj[c, c]
+    return diag
+
+
 def warmup_selinv(backend: str) -> float:
     """Compile (or load the cached) JIT kernel on a 2x2 problem; returns seconds spent."""
     import time
 
     t = time.perf_counter()
-    if backend == "sparse_jit":
+    if backend in ("sparse_jit", "supernodal"):
         A = sp.csc_matrix(np.array([[2.0, -1.0], [-1.0, 2.0]]))
         selected_inverse_diag(*ldl_natural(A), backend=backend)
     return time.perf_counter() - t
