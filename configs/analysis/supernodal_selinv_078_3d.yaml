@@ -1,0 +1,8 @@
+# 078 supernodal-selinv: 3D grid size trend (side 32/40/48), compare 076 (sparse_jit); table/plot in the side-48 dir.
+task: selinv_summary
+xlabel: "nodes n (3D grid)"
+out_dir: results/supernodal-selinv/20261207/grid3d_side48_tau0.0035_all_p4096_h0.1_supernodal
+run_dirs:
+  - results/supernodal-selinv/20261207/grid3d_side32_tau0.0035_all_p4096_h0.1_supernodal
+  - results/supernodal-selinv/20261207/grid3d_side40_tau0.0035_all_p4096_h0.1_supernodal
+  - results/supernodal-selinv/20261207/grid3d_side48_tau0.0035_all_p4096_h0.1_supernodal

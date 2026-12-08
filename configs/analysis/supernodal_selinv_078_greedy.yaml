@@ -1,0 +1,5 @@
+# 078 supernodal-selinv: 10-step greedy at n 65k (compare 073 sparse_jit).
+task: selinv_summary
+mode: greedy
+run_dirs:
+  - results/supernodal-selinv/20261207/greedy_n65k_supernodal
