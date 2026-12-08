@@ -1,4 +1,4 @@
 # 074 shard: n 65k (hypotheses in conus_n8k.yaml).
 base: conus_n8k.yaml
-output: {exp_name: conus_n65536_tau0.0035_all_p4096_steps10_audit}
+output: {exp_name: conus_n65536_tau0.0035_all_p4096_steps10_audit_bound}
 problem: {graph: {max_nodes: 65536}}

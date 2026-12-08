@@ -1,0 +1,10 @@
+# 074 swap-audit rerun with the 031 online bound (dirs *_audit_bound): tables + combined table/plot (n 65k dir).
+task: swap_audit_summary
+eps_rel: 0.005
+out_dir: results/swap-audit/20261207/conus_n65536_tau0.0035_all_p4096_steps10_audit_bound
+run_dirs:
+  - results/swap-audit/20261207/conus_n8192_tau0.0035_all_p4096_steps10_audit_bound
+  - results/swap-audit/20261207/conus_n16384_tau0.0035_all_p4096_steps10_audit_bound
+  - results/swap-audit/20261207/conus_n65536_tau0.0035_all_p4096_steps10_audit_bound
+  - results/swap-audit/20261207/conus_n16384_tau0.0035_all_p4096_steps30_audit_bound
+  - results/swap-audit/20261207/conus_n16384_tau0.1_all_p4096_steps10_audit_bound

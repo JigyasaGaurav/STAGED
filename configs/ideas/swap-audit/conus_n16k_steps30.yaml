@@ -1,4 +1,4 @@
 # 074 harder regime 1: 30 greedy steps at n 16k (more interaction between picks; hypotheses in conus_n8k.yaml).
 base: conus_n16k.yaml
-output: {exp_name: conus_n16384_tau0.0035_all_p4096_steps30_audit}
+output: {exp_name: conus_n16384_tau0.0035_all_p4096_steps30_audit_bound}
 greedy: {steps: 30}

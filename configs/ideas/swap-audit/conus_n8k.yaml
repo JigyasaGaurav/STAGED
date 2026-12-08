@@ -7,5 +7,5 @@
 #   H4 (descriptive) local search: how many swaps and how much F gains until 1-swap optimal (max 5 swaps).
 base: ../selinv-jit/greedy_n8k.yaml
 task: swap_audit
-output: {idea: swap-audit, exp_name: conus_n8192_tau0.0035_all_p4096_steps10_audit}
+output: {idea: swap-audit, exp_name: conus_n8192_tau0.0035_all_p4096_steps10_audit_bound}
 audit: {eps_rel: 0.005, max_swaps: 5}
