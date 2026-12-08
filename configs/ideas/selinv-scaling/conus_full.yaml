@@ -1,0 +1,4 @@
+# 076 shard: all 76,711 CONUS GHCN stations (073's station graph without subsampling; hypotheses in knn2d_base.yaml).
+base: ../selinv-jit/screen_n65k.yaml
+output: {idea: selinv-scaling, exp_name: conus_nall_tau0.0035_all_p4096_h0.1}
+problem: {graph: {max_nodes: 200000}}

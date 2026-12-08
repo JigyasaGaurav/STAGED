@@ -1,0 +1,2 @@
+# 076 shard: 2D kNN n 65536 (hypotheses in knn2d_base.yaml).
+base: knn2d_base.yaml

@@ -1,0 +1,8 @@
+# 076 selinv-scaling: 3D grid size trend (side 32/40/48); table/plot in the side-48 dir.
+task: selinv_summary
+xlabel: "nodes n (3D grid)"
+out_dir: results/selinv-scaling/20261207/grid3d_side48_tau0.0035_all_p4096_h0.1
+run_dirs:
+  - results/selinv-scaling/20261207/grid3d_side32_tau0.0035_all_p4096_h0.1
+  - results/selinv-scaling/20261207/grid3d_side40_tau0.0035_all_p4096_h0.1
+  - results/selinv-scaling/20261207/grid3d_side48_tau0.0035_all_p4096_h0.1

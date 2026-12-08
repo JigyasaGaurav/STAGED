@@ -1,0 +1,17 @@
+# 076 selinv-scaling (queue 168, subtree D/M, parent 073): where does the selinv/direct cold-step ratio settle beyond n 65k?
+# 2D random-point kNN graphs (station-like geometry, planar-ish: ND fill O(n log n), selinv flops O(n^1.5)) and 3D grids
+# (ND fill O(n^4/3), flops O(n^2)); all targets, tau 0.0035, P 4096, 073's numba selinv. Hypotheses fixed before the runs (agent doc 076):
+#   H1 2D: selinv path / direct (ratio_selinv_direct) <= 0.1 at n 262k in >= 2/3 seeds (073 stations: 0.02-0.08 at n 4k-65k).
+#   H2 3D: the ratio grows with n (side 32 -> 48) and exceeds 2x its side-32 value at side 48 (3D fill makes selinv
+#      flops grow faster than the P column solves).
+#   H3 every run: same winner as direct scoring, 0 bound violations.
+task: selinv_screen
+seeds: [3407, 3408, 3409]
+output: {root: results, idea: selinv-scaling, exp_name: knn2d_n65536_tau0.0035_all_p4096_h0.1}
+nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}
+selinv: {h_frac: 0.1, fp_margin: 1.0e-8, batch: 256, backend: sparse_jit}
+problem:
+  graph: {kind: knn, n: 65536, k: 8, lengthscale_factor: 1.0}
+  gp: {tau: 0.0035, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 4096}
+  targets: {kind: all}
