@@ -88,6 +88,12 @@ def bootstrap(
     return out
 
 
+def sp_txt(b: dict[str, Any]) -> str:
+    """Per-split R in % and their std, for the table."""
+    per = ", ".join(f"{100 * x:.1f}" for x in b["R_per_split"])
+    return f"{per} ({100 * b['R_split_std']:.1f})"
+
+
 def plot(res: list[dict[str, Any]], blocks: list[int], k: int, path: Path) -> None:
     import matplotlib
 
@@ -126,15 +132,20 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
         r = {"run_dir": str(rd), "label": item["label"], "n_splits": len(paths), "by_budget": {}}
         for k in budgets:
             sse_g, sse_r, dates = paired_series(paths, k)
-            r["by_budget"][str(k)] = bootstrap(sse_g, sse_r, dates, blocks, n_boot, seed)
+            b = bootstrap(sse_g, sse_r, dates, blocks, n_boot, seed)
+            # split-to-split spread (station sampling), which day resampling does not cover
+            per = [1.0 - g.sum() / q.sum() for g, q, _ in (paired_series([p], k) for p in paths)]
+            b["R_per_split"] = [float(x) for x in per]
+            b["R_split_std"] = float(np.std(per, ddof=1)) if len(per) > 1 else 0.0
+            r["by_budget"][str(k)] = b
         write_json(rd / "block_bootstrap.json", r)
         res.append(r)
     out = Path(cfg["out_dir"])
     write_json(out / "block_bootstrap_summary.json", res)
     plot(res, blocks, max(budgets), out / "block_bootstrap_summary.pdf")
-    lines = ["| panel | k | splits | days | R | lag-1 of d_t | "
+    lines = ["| panel | k | splits | days | R | R per split (std) | lag-1 of d_t | "
              + " | ".join(f"L {L}: 95% CI (SE)" for L in blocks) + " |",
-             "|" + "---|" * (6 + len(blocks))]  # fmt: skip
+             "|" + "---|" * (7 + len(blocks))]  # fmt: skip
     for r in res:
         for k in budgets:
             b = r["by_budget"][str(k)]
@@ -142,7 +153,8 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
             cis = " | ".join(f"[{100 * q['lo']:.1f}, {100 * q['hi']:.1f}]% ({100 * q['se']:.2f})"
                              for q in pbs)  # fmt: skip
             lines.append(f"| {r['label']} | {k} | {r['n_splits']} | {b['days']} "
-                         f"| {100 * b['R']:.2f}% | {b['lag1_diff']:.2f} | {cis} |")  # fmt: skip
+                         f"| {100 * b['R']:.2f}% | {sp_txt(b)} | {b['lag1_diff']:.2f} "
+                         f"| {cis} |")  # fmt: skip
     text = "\n".join(lines) + "\n"
     (out / "block_bootstrap_summary.md").write_text(text)
     print(text)
