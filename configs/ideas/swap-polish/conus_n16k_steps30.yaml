@@ -1,0 +1,3 @@
+# 077 shard (hypotheses in conus_n8k.yaml).
+base: ../swap-audit/conus_n16k_steps30.yaml
+output: {idea: swap-polish, exp_name: conus_n16384_tau0.0035_all_p4096_steps30_polish}

@@ -1,0 +1,7 @@
+# 077 swap-polish (queue 172, subtree B, parent 074): 074's audit runs plus the bracket-only 1-swap local search.
+# Hypotheses fixed before the runs (agent doc 077):
+#   H1 polish finds the same swap sequence and final F (rel diff <= 1e-9) as the direct local search in 15/15 runs.
+#   H2 polish wall <= 0.2x the direct local search wall in every run with >= 1 swap.
+#   H3 polish wall <= 1x the selinv greedy wall (greedy + polish <= 2x greedy) in >= 13/15 runs.
+base: ../swap-audit/conus_n8k.yaml
+output: {idea: swap-polish, exp_name: conus_n8192_tau0.0035_all_p4096_steps10_polish}
