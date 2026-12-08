@@ -10,6 +10,7 @@ solves on A_S per j). Delta_{j->j} = 0 is a built-in check. Per seed:
 - selinv audit: the greedy's carried intervals [lo, hi] on q(A_S) shift exactly by the removal
   terms; (j, i) whose upper Delta reaches the best lower Delta get exact q solves (once per i).
 - local search (direct, optional): apply the best positive swap and re-audit, up to max_swaps.
+- polish (172): the same local search on brackets only (`selinv_polish`), compared swap by swap.
 - 031 online bound: OPT <= min_t F(S_t) + (sum of the k largest upper gains at step t); with the
   local search this brackets the optimality gap: F_local / F - 1 <= gap <= opt_upper / F - 1.
 Every factor/solve is timed; containment of the exact q in [lo, hi] is an untimed diagnostic.
@@ -34,7 +35,7 @@ from src.experiments.selinv_greedy import (
 )
 from src.experiments.selinv_screen import _peak_rss_gb, exact_qd
 from src.gp.model import build_problem
-from src.solvers.selinv import removal_delta, warmup_selinv
+from src.solvers.selinv import carry_delta, removal_delta, warmup_selinv
 from src.utils.io import append_jsonl, seed_everything, write_json
 
 
@@ -105,7 +106,53 @@ def selinv_audit(
     jb, ib = np.unravel_index(int(np.argmax(Dc)), Dc.shape)
     return {"seconds": time.perf_counter() - t, "max_delta": float(Dc[jb, ib]),
             "best": (int(S[jb]), int(cont[ib])), "contenders": int(cont.size),
+            "cont": cont, "qc": qc, "terms": terms,
             "certified_eps": certified_eps, "max_upper": float(Dhi.max())}  # fmt: skip
+
+
+def selinv_polish(
+    A_S: sp.csc_matrix,
+    cand: np.ndarray,
+    S: list[int],
+    lo: np.ndarray,
+    hi: np.ndarray,
+    d: np.ndarray,
+    s2: float,
+    batch: int,
+    F: float,
+    max_swaps: int,
+) -> dict[str, Any]:
+    """1-swap local search on brackets only (queue 172): no direct scoring of the pool.
+
+    Each round: `selinv_audit` (contenders collapse to exact q); if the best swap j -> i gains,
+    remove j (its removal terms shift d, lo, hi exactly to A_{S-j}), refactor A_{S-j} for two
+    solves v = C e_i, u = C v, and add i with `carry_delta`. Brackets stay valid throughout.
+    """
+    t = time.perf_counter()
+    lo, hi, d, cur, A, F_cur, swaps = lo.copy(), hi.copy(), d.copy(), list(S), A_S, F, []
+    n = A_S.shape[0]
+    converged = False
+    for _ in range(max_swaps + 1):
+        au = selinv_audit(A, cand, cur, lo, hi, d, s2, batch, 0.0)
+        lo[au["cont"]], hi[au["cont"]] = au["qc"], au["qc"]  # exact from here on
+        if au["max_delta"] <= 1e-12 * F:
+            converged = True
+            break
+        if len(swaps) == max_swaps:
+            break
+        jb, ib = au["best"]
+        dd, dq, _ = au["terms"][cur.index(jb)]
+        d, lo, hi = d + dd, lo + dq, hi + dq  # now at A_{S-j}
+        A = _observe(A, int(cand[jb]), -s2)  # negative sigma2 removes j
+        v, u = _two_solves(_factor(A), int(cand[ib]), n)
+        dd, dq = carry_delta(v[cand], u[cand], float(d[ib]), float(v @ v), s2)
+        d, lo, hi = d + dd, lo + dq, hi + dq  # now at A_{S-j+i}
+        A = _observe(A, int(cand[ib]), s2)
+        cur = [ib if x == jb else x for x in cur]
+        F_cur += au["max_delta"]
+        swaps.append({"out": jb, "in": ib, "delta": au["max_delta"], "F": F_cur})
+    return {"seconds": time.perf_counter() - t, "swaps": swaps, "F": F_cur, "converged": converged,
+            "lo": lo, "hi": hi, "d": d, "S": cur}  # fmt: skip
 
 
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
@@ -143,6 +190,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         ub = np.array(g["topk_upper"] + [float(np.sum(np.sort(g_fin)[-steps:]))]) + Ft
         opt_ub = float(ub.min())
         # local search (direct): apply the best positive swap, re-audit, repeat
+        t_ls = time.perf_counter()
         cur, A, F_cur, ls = list(S), A_S, F, []
         audit = da
         for _ in range(max_swaps):
@@ -155,6 +203,9 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             F_cur += audit["max_delta"]
             ls.append({"out": jb, "in": ib, "delta": audit["max_delta"], "F": F_cur})
             audit = direct_audit(A, cand, cur, s2, batch)
+        t_ls = time.perf_counter() - t_ls + da["seconds"]  # incl. the first exhaustive audit
+        po = selinv_polish(A_S, cand, S, g["lo"], g["hi"], g["d"], s2, batch, F, max_swaps)
+        pairs = [(x["out"], x["in"]) for x in po["swaps"]]
         row = {
             "seed": seed, "n": prob.n, "pool": int(cand.size), "steps": steps,
             "t_order": t_order, "t_jit_warmup": t_warm,
@@ -176,6 +227,12 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             "local_search": ls, "F_local": F_cur, "local_gain_rel": (F_cur - F) / F,
             "local_search_converged": audit["max_delta"] <= 1e-12 * F,
             "audit_over_greedy": sa["seconds"] / float(np.sum(g["step_seconds"])),
+            "local_search_seconds": t_ls, "polish_seconds": po["seconds"],
+            "polish_swaps": po["swaps"], "F_polish": po["F"], "polish_converged": po["converged"],
+            "polish_same_swaps": pairs == [(x["out"], x["in"]) for x in ls],
+            "polish_F_rel_diff": abs(po["F"] - F_cur) / F,
+            "polish_over_local_search": po["seconds"] / t_ls,
+            "polish_over_greedy": po["seconds"] / float(np.sum(g["step_seconds"])),
             "peak_rss_gb": _peak_rss_gb(),
         }  # fmt: skip
         append_jsonl(metrics, row)
