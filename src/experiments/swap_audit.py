@@ -11,6 +11,7 @@ solves on A_S per j). Delta_{j->j} = 0 is a built-in check. Per seed:
   terms; (j, i) whose upper Delta reaches the best lower Delta get exact q solves (once per i).
 - local search (direct, optional): apply the best positive swap and re-audit, up to max_swaps.
 - polish (172): the same local search on brackets only (`selinv_polish`), compared swap by swap.
+- 080: `audit.exact_bound` recomputes the top-k term from exact gains at every prefix (referee).
 - 031 online bound: OPT <= min_t F(S_t) + (sum of the k largest upper gains at step t); with the
   local search this brackets the optimality gap: F_local / F - 1 <= gap <= opt_upper / F - 1.
 Every factor/solve is timed; containment of the exact q in [lo, hi] is an untimed diagnostic.
@@ -155,6 +156,24 @@ def selinv_polish(
             "lo": lo, "hi": hi, "d": d, "S": cur}  # fmt: skip
 
 
+def exact_topk_gains(
+    A0: sp.csc_matrix, cand: np.ndarray, picks: list[int], s2: float, k: int, batch: int
+) -> np.ndarray:
+    """Sum of the k largest EXACT gains at every greedy prefix S_t, t = 0..len(picks)-1 (080).
+
+    Referee for the bracket-based term of 031's online bound (`topk_upper`): one factorization of
+    A_t and exact q, d at the not-yet-picked pool sites per step. picks index cand. -> (steps,).
+    """
+    out, A, alive = [], A0, np.ones(cand.size, bool)
+    for b in picks:
+        q, d = exact_qd(_factor(A), cand[alive], batch)
+        g = q / (s2 + d)  # (alive,)
+        out.append(float(np.sum(np.partition(g, -min(k, g.size))[-k:])))
+        alive[b] = False
+        A = _observe(A, int(cand[b]), s2)
+    return np.array(out)
+
+
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
     shard = cfg.get("output", {}).get("shard")
     metrics = run_dir / (f"metrics_{shard}.jsonl" if shard else "metrics.jsonl")
@@ -189,6 +208,16 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         g_fin = np.where(alive, da["q"] / (s2 + da["d"]), -np.inf)
         ub = np.array(g["topk_upper"] + [float(np.sum(np.sort(g_fin)[-steps:]))]) + Ft
         opt_ub = float(ub.min())
+        ex = {}
+        if bool(ac.get("exact_bound", False)):  # 080: same bound from exact gains (referee)
+            t_ex = time.perf_counter()
+            tk = exact_topk_gains(A0, cand, S, s2, steps, batch)  # (k,)
+            ub_ex = np.concatenate([tk, [ub[-1] - Ft[-1]]]) + Ft  # t = k is exact already
+            ex = {"opt_upper_exact": float(ub_ex.min()),
+                  "opt_upper_exact_step": int(ub_ex.argmin()),
+                  "greedy_over_opt_lb_exact": F / float(ub_ex.min()),
+                  "topk_bracket_over_exact": (np.array(g["topk_upper"]) / tk).tolist(),
+                  "exact_bound_seconds": time.perf_counter() - t_ex}  # fmt: skip
         # local search (direct): apply the best positive swap, re-audit, repeat
         t_ls = time.perf_counter()
         cur, A, F_cur, ls = list(S), A_S, F, []
@@ -233,7 +262,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             "polish_F_rel_diff": abs(po["F"] - F_cur) / F,
             "polish_over_local_search": po["seconds"] / t_ls,
             "polish_over_greedy": po["seconds"] / float(np.sum(g["step_seconds"])),
-            "peak_rss_gb": _peak_rss_gb(),
+            "peak_rss_gb": _peak_rss_gb(), **ex,
         }  # fmt: skip
         append_jsonl(metrics, row)
         print(json.dumps({k: v for k, v in row.items() if k != "local_search"}), flush=True)

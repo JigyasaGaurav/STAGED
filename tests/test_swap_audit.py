@@ -142,3 +142,40 @@ def test_selinv_polish_matches_direct_local_search() -> None:
     np.testing.assert_allclose(po["d"], np.diag(Cf)[cand], rtol=1e-10)
     qf = np.diag(Cf @ Cf)[cand]
     assert np.all(po["lo"] <= qf * (1 + 1e-10)) and np.all(qf <= po["hi"] * (1 + 1e-10))
+
+
+def test_exact_topk_gains_match_dense_and_sit_below_brackets() -> None:
+    # 080: exact top-k gains per prefix = dense brute force; the bracket term is never smaller,
+    # and the exact bound still contains the brute-force optimum
+    from itertools import combinations
+
+    from src.experiments.selinv_greedy import carried_selinv_greedy
+    from src.experiments.swap_audit import exact_topk_gains
+
+    side, s2, k = 6, 0.5, 3
+    P1 = sp.diags([-np.ones(side - 1), 2 * np.ones(side), -np.ones(side - 1)], [-1, 0, 1])
+    I1 = sp.identity(side)
+    A0 = sp.csc_matrix(sp.kron(P1, I1) + sp.kron(I1, P1) + 0.05 * sp.identity(side**2))
+    cand = np.array([0, 3, 7, 10, 14, 17, 20, 22, 27, 29, 33, 35])
+    lam0 = float(np.linalg.eigvalsh(A0.toarray())[0]) * (1 - 1e-9)
+    g = carried_selinv_greedy(A0, cand, s2, k, lam0, {"h_frac": 0.1}, carry_last=True)
+    tk = exact_topk_gains(A0, cand, g["picks"], s2, k, 4)
+    Ad = A0.toarray()
+    for t in range(k):
+        A = Ad.copy()
+        A[cand[g["picks"][:t]], cand[g["picks"][:t]]] += 1.0 / s2
+        C = np.linalg.inv(A)
+        rest = [i for i in range(cand.size) if i not in g["picks"][:t]]
+        gd = [np.sum(C[:, cand[i]] ** 2) / (s2 + C[cand[i], cand[i]]) for i in rest]
+        assert np.isclose(tk[t], np.sum(np.sort(gd)[-k:]), rtol=1e-10)
+    assert np.all(np.array(g["topk_upper"]) >= tk * (1 - 1e-12))
+    tr0 = np.trace(np.linalg.inv(Ad))
+
+    def F(S: tuple[int, ...]) -> float:
+        A = Ad.copy()
+        A[cand[list(S)], cand[list(S)]] += 1.0 / s2
+        return tr0 - np.trace(np.linalg.inv(A))
+
+    opt = max(F(S) for S in combinations(range(cand.size), k))
+    Ft = np.concatenate([[0.0], np.cumsum(g["gains"])])[:k]
+    assert opt <= float(np.min(Ft + tk)) * (1 + 1e-12)
