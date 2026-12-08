@@ -21,6 +21,12 @@ def _selinv_greedy(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _swap_audit(cfg, run_dir):
+    from src.experiments.swap_audit import run
+
+    run(cfg, run_dir)
+
+
 def _selinv_screen(cfg, run_dir):
     from src.experiments.selinv_screen import run
 
@@ -97,6 +103,7 @@ TASKS = {
     "acquire": _acquire,
     "selinv_screen": _selinv_screen,
     "selinv_greedy": _selinv_greedy,
+    "swap_audit": _swap_audit,
     "selinv_summary": _selinv_summary,
     "summarize": _summarize,
     "compare": _compare,

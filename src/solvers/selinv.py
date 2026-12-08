@@ -158,8 +158,31 @@ def carry_delta(
     Both are known additive terms, so an interval [lo_i, hi_i] on q_i shifts exactly.
     v_c, u_c: v and u at the candidates (m,) -> (delta_d (m,), delta_q (m,)).
     """
-    beta = 1.0 / (sigma2 + d_j)
+    return _rank_one_terms(v_c, u_c, 1.0 / (sigma2 + d_j), gamma)
+
+
+def _rank_one_terms(
+    v_c: np.ndarray, u_c: np.ndarray, beta: float, gamma: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Changes of d_i, q_i for C+ = C - beta v v' (beta < 0: removal), (m,) -> (m,), (m,)."""
     return -beta * v_c**2, -2.0 * beta * v_c * u_c + beta**2 * gamma * v_c**2
+
+
+def removal_delta(
+    v_c: np.ndarray, u_c: np.ndarray, d_j: float, gamma: float, sigma2: float
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Exact changes of d_i, q_i and the trace loss after REMOVING an observed station j (074).
+
+    A- = A - e_j e_j' / sigma2 gives C- = C + v v' / a, v = C e_j, a = sigma2 - C_jj > 0 (the
+    posterior variance at an observed site is below sigma2). With u = C W v, gamma = v'W v:
+        d_i- = d_i + v_i^2 / a,  q_i- = q_i + 2 v_i u_i / a + gamma v_i^2 / a^2,  loss = gamma / a.
+    Same algebra as `carry_delta` with beta = -1/a.
+    """
+    a = sigma2 - d_j
+    if not a > 0:
+        raise ValueError(f"sigma2 - C_jj = {a} <= 0: j is not an observed site")
+    dd, dq = _rank_one_terms(v_c, u_c, -1.0 / a, gamma)
+    return dd, dq, gamma / a
 
 
 def shifted_q_bounds(

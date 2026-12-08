@@ -56,6 +56,77 @@ def _observe(A: sp.csc_matrix, j: int, sigma2: float) -> sp.csc_matrix:
     return sp.csc_matrix(A + sp.csc_matrix(([1.0 / sigma2], ([j], [j])), shape=(n, n)))
 
 
+def nd_ordered(prob: Any, cfg: dict[str, Any]) -> tuple[sp.csc_matrix, np.ndarray, float]:
+    """METIS ND permutation of prob.A (n, n) and the pool in permuted ids (m,), plus its time."""
+    t = time.perf_counter()
+    perm = metis_nested_dissection(prob.A, **cfg.get("nd_metis", {}))  # new -> old
+    inv = np.empty_like(perm)
+    inv[perm] = np.arange(perm.size)
+    A0 = sp.csc_matrix(prob.A[perm][:, perm])
+    return A0, inv[prob.candidates], time.perf_counter() - t
+
+
+def carried_selinv_greedy(
+    A0: sp.csc_matrix,
+    cand: np.ndarray,
+    s2: float,
+    steps: int,
+    lam0: float,
+    sc: dict[str, Any],
+    ref_q: list[np.ndarray] | None = None,
+    carry_last: bool = False,
+) -> dict[str, Any]:
+    """071/073 selinv_carried greedy on the ordered A0 (n, n) and pool cand (m,), permuted ids.
+
+    Cold: 069 shifted bounds [lo, hi] on q and exact d from three LDL'; per step contenders get
+    exact solves, then two solves shift every interval exactly. ref_q (per-step exact q) only
+    feeds the containment diagnostic. carry_last also applies the update for the last pick, so
+    lo, hi, d describe A_S (the audit of 074 needs them). Returns picks, exact gains of the
+    picks, timings, contenders, violations, final lo/hi/d and the alive mask.
+    """
+    n = A0.shape[0]
+    batch, margin = int(sc.get("batch", 256)), float(sc.get("fp_margin", 1e-8))
+    backend = str(sc.get("backend", "dense"))
+    h = float(sc["h_frac"]) * lam0
+    eye = sp.identity(n, format="csc")
+    t = time.perf_counter()
+    c0 = selected_inverse_diag(*ldl_natural(A0), backend=backend)
+    cm = selected_inverse_diag(*ldl_natural(A0 - h * eye), backend=backend)
+    cp = selected_inverse_diag(*ldl_natural(A0 + h * eye), backend=backend)
+    qlo, qhi = shifted_q_bounds(cm[cand], cp[cand], h, lam0)
+    pad = margin * qhi  # Q is a difference of two diagonals: rounding pad, carried unchanged
+    lo, hi, d = qlo - pad, qhi + pad, c0[cand].copy()
+    t_cold = time.perf_counter() - t
+    t_sc, A, alive, picks, gains, cont_n, viol = [], A0, np.ones(cand.size, bool), [], [], [], 0
+    for k in range(steps):
+        t = time.perf_counter()
+        lu = _factor(A)  # A_k (contender solves and the update solves)
+        glo = np.where(alive, lo / (s2 + d), -np.inf)
+        ghi = np.where(alive, hi / (s2 + d), -np.inf)
+        cont = np.flatnonzero(ghi >= glo.max())
+        if ref_q is not None:  # untimed-cheap diagnostic: intervals contain the exact q
+            rq = ref_q[k]
+            viol += int(np.sum(alive & ((rq < lo * (1 - 1e-9)) | (rq > hi * (1 + 1e-9)))))
+        qc, dc = exact_qd(lu, cand[cont], batch)
+        lo[cont], hi[cont] = qc, qc  # exact now; carried exactly from here on
+        gc = qc / (s2 + dc)
+        ib = int(np.argmax(gc))
+        b, j = int(cont[ib]), int(cand[cont[ib]])
+        if k < steps - 1 or carry_last:
+            v, u = _two_solves(lu, j, n)
+            dd, dq = carry_delta(v[cand], u[cand], float(dc[ib]), float(v @ v), s2)
+            d, lo, hi = d + dd, lo + dq, hi + dq
+        alive[b] = False
+        A = _observe(A, j, s2)
+        t_sc.append(time.perf_counter() - t + (t_cold if k == 0 else 0.0))
+        cont_n.append(int(cont.size))
+        picks.append(b)
+        gains.append(float(gc[ib]))
+    return {"picks": picks, "gains": gains, "step_seconds": t_sc, "t_cold": t_cold,
+            "contenders": cont_n, "bound_violations": viol, "lo": lo, "hi": hi, "d": d,
+            "alive": alive, "A_final": A}  # fmt: skip
+
+
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
     shard = cfg.get("output", {}).get("shard")
     metrics = run_dir / (f"metrics_{shard}.jsonl" if shard else "metrics.jsonl")
@@ -65,7 +136,6 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             done = {(r["seed"], r["method"]) for r in map(json.loads, f)}
     sc = cfg["selinv"]
     batch, steps = int(sc.get("batch", 256)), int(cfg["greedy"]["steps"])
-    margin = float(sc.get("fp_margin", 1e-8))
     backend = str(sc.get("backend", "dense"))
     t_warm = warmup_selinv(backend)  # JIT compile/cache load, kept out of the timed sweeps
     for seed in [int(x) for x in cfg["seeds"]]:
@@ -74,13 +144,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         if prob.targets.size != prob.n:
             raise ValueError("selinv_greedy needs all targets (q_i = (A^-2)_ii)")
         n, s2 = prob.n, prob.sigma2
-        t = time.perf_counter()
-        perm = metis_nested_dissection(prob.A, **cfg.get("nd_metis", {}))  # new -> old
-        inv = np.empty_like(perm)
-        inv[perm] = np.arange(perm.size)
-        A0 = sp.csc_matrix(prob.A[perm][:, perm])
-        cand = inv[prob.candidates]  # (m,) permuted ids
-        t_order = time.perf_counter() - t
+        A0, cand, t_order = nd_ordered(prob, cfg)
 
         # --- referee: fresh direct scoring every step (also gives exact q per step) ---
         A, alive, ref_q, ref_picks, t_fresh = A0, np.ones(cand.size, bool), [], [], []
@@ -126,43 +190,11 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                      "carried_q_max_rel_drift": drift})  # fmt: skip
 
         # --- selinv_carried: 069 cold bounds, intervals shifted exactly per step ---
-        lam0 = float(prob.lam_floor)
-        h = float(sc["h_frac"]) * lam0
-        eye = sp.identity(n, format="csc")
-        t = time.perf_counter()
-        c0 = selected_inverse_diag(*ldl_natural(A0), backend=backend)
-        cm = selected_inverse_diag(*ldl_natural(A0 - h * eye), backend=backend)
-        cp = selected_inverse_diag(*ldl_natural(A0 + h * eye), backend=backend)
-        qlo, qhi = shifted_q_bounds(cm[cand], cp[cand], h, lam0)
-        pad = margin * qhi  # Q is a difference of two diagonals: rounding pad, carried unchanged
-        lo, hi, d = qlo - pad, qhi + pad, c0[cand].copy()
-        t_cold = time.perf_counter() - t
-        t_sc, A, alive, picks, cont_n, viol = [], A0, np.ones(cand.size, bool), [], [], 0
-        for k in range(steps):
-            t = time.perf_counter()
-            lu = _factor(A)  # A_k (contender solves and the update solves)
-            glo = np.where(alive, lo / (s2 + d), -np.inf)
-            ghi = np.where(alive, hi / (s2 + d), -np.inf)
-            cont = np.flatnonzero(ghi >= glo.max())
-            rq = ref_q[k]  # untimed-cheap diagnostic: intervals contain the referee's exact q
-            viol += int(np.sum(alive & ((rq < lo * (1 - 1e-9)) | (rq > hi * (1 + 1e-9)))))
-            qc, dc = exact_qd(lu, cand[cont], batch)
-            lo[cont], hi[cont] = qc, qc  # exact now; carried exactly from here on
-            ib = int(np.argmax(qc / (s2 + dc)))
-            b, j = int(cont[ib]), int(cand[cont[ib]])
-            if k < steps - 1:
-                v, u = _two_solves(lu, j, n)
-                dd, dq = carry_delta(v[cand], u[cand], float(dc[ib]), float(v @ v), s2)
-                d, lo, hi = d + dd, lo + dq, hi + dq
-            alive[b] = False
-            A = _observe(A, j, s2)
-            t_sc.append(time.perf_counter() - t + (t_cold if k == 0 else 0.0))
-            cont_n.append(int(cont.size))
-            picks.append(b)
-        rows.append({**base, "method": "selinv_carried", "step_seconds": t_sc,
-                     "total_seconds": float(np.sum(t_sc)), "picks": picks,
-                     "contenders": cont_n, "bound_violations": viol,
-                     "t_cold_selinv": t_cold, "backend": backend, "t_jit_warmup": t_warm,
+        res = carried_selinv_greedy(A0, cand, s2, steps, float(prob.lam_floor), sc, ref_q=ref_q)
+        rows.append({**base, "method": "selinv_carried", "step_seconds": res["step_seconds"],
+                     "total_seconds": float(np.sum(res["step_seconds"])), "picks": res["picks"],
+                     "contenders": res["contenders"], "bound_violations": res["bound_violations"],
+                     "t_cold_selinv": res["t_cold"], "backend": backend, "t_jit_warmup": t_warm,
                      "peak_rss_gb": _peak_rss_gb()})  # fmt: skip
         for r in rows:
             r["same_picks"] = r["picks"] == ref_picks
