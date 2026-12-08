@@ -11,6 +11,7 @@ the exact greedy path on A0 = s(L + tau I) + sigma2^-1 diag(1_O) (failure.greedy
 budget k the test MSE at T of greedy and of `n_random` random k-designs from P, plus the model's
 predicted MSE (mean posterior variance at T + sigma2).
 045: optional `model.common_mode` (arrowhead precision) and `model.fit_tau` (see src.gp.heldout).
+170: `save_daily: true` also writes per-day test losses of every design to daily_tau<t>_seed<s>.npz.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from src.data.ghcn import parse_stations, project_km
 from src.data.ghcn_daily import inventory_ids, tmax_panel
 from src.gp.heldout import (
     arrowhead_precision,
+    daily_sq_error,
     design_mse,
     fit_gp,
     monthly_climatology,
@@ -61,6 +63,7 @@ def build_panel(pc: dict[str, Any]) -> dict[str, Any]:
     clim = monthly_climatology(Y[tr], months[tr])  # (12, m) from the training period only
     Yan = Y - clim[months - 1]
     return {"ids": [ids[j] for j in keep], "pts": pts, "Ytr": Yan[tr], "Yte": Yan[te],
+            "dates_te": dates[te],
             "n_inventory": len(ids), "n_coverage": int(cov_ok.sum())}  # fmt: skip
 
 
@@ -81,6 +84,11 @@ def _design_row(
     obs = np.sort(np.concatenate([ctx["obs0"], S])).astype(int)
     Ap = ctx["A0"] + np.diag(np.isin(np.arange(m), S) / s2)  # (m(+1), m(+1)); node c never observed
     pv = np.diag(np.linalg.inv(Ap))[T]  # posterior variances at the targets
+    if "daily" in ctx:  # 170: per-day test losses for the block bootstrap
+        sse, cnt = daily_sq_error(ctx["C"], s2, obs, T, ctx["panel"]["Yte"])
+        ctx["daily"]["sse"].append(sse)
+        ctx["daily"]["cnt"].append(cnt)
+        ctx["daily"]["label"].append(f"{design}|{k}|{rep}")
     return {"budget": k, "design": design, "rep": rep,
             "mse_test": design_mse(ctx["C"], s2, obs, T, ctx["panel"]["Yte"]),
             "mse_train": design_mse(ctx["C"], s2, obs, T, ctx["panel"]["Ytr"]),
@@ -102,6 +110,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
     print(f"[{time.perf_counter() - t0:6.1f}s] panel m={m}", flush=True)
     mc = cfg.get("model", {})
     common_mode, fit_tau = bool(mc.get("common_mode", False)), bool(mc.get("fit_tau", False))
+    save_daily = bool(cfg.get("save_daily", False))
     for tau in [float(t) for t in cfg["taus"]]:  # fixed tau, or the initial value if fit_tau
         floor = float(cfg.get("sigma2_floor", 0.0))
         x0 = [float(v) for v in cfg.get("fit_x0", [1.0, 1.0])]
@@ -136,6 +145,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             picks = greedy_picks(C0, P, T, s2, budgets[-1])
 
             ctx = {"A0": A0, "C": Cprior, "s2": s2, "obs0": obs0, "T": T, "panel": panel}
+            if save_daily:
+                ctx["daily"] = {"sse": [], "cnt": [], "label": []}
             key = {"tau": tau, "seed": seed}
 
             rows = [{**key, **_design_row(ctx, np.zeros(0, dtype=int), "base", 0)}]
@@ -144,6 +155,11 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                 for r in range(int(cfg["n_random"])):
                     Sr = rng.choice(P, size=k, replace=False)
                     rows.append({**key, **_design_row(ctx, Sr, "random", k, r)})
+            if save_daily:  # written before the base row, so a complete point has its file
+                dd = ctx["daily"]
+                np.savez(run_dir / f"daily_tau{tau:g}_seed{seed}.npz", sse=np.array(dd["sse"]),
+                         cnt=np.array(dd["cnt"]), label=np.array(dd["label"]),
+                         dates=panel["dates_te"])  # fmt: skip
             for rr in reversed(rows):  # base row last: its presence marks the point complete
                 append_jsonl(metrics, rr)
             print(f"[{time.perf_counter() - t0:6.1f}s] tau {tau} seed {seed} done", flush=True)

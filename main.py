@@ -69,6 +69,12 @@ def _heldout_temps(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _block_bootstrap(cfg, run_dir):
+    from src.analysis.block_bootstrap import run
+
+    run(cfg, run_dir)
+
+
 def _heldout_summary(cfg, run_dir):
     from src.analysis.heldout_summary import run
 
@@ -93,6 +99,7 @@ TASKS = {
     "failure_summary": _failure_summary,
     "realized_benefit": _realized_benefit,
     "heldout_temps": _heldout_temps,
+    "block_bootstrap": _block_bootstrap,
     "heldout_summary": _heldout_summary,
     "heldout_compare": _heldout_compare,
     "realized_summary": _realized_summary,
@@ -104,6 +111,7 @@ TASKS = {
 # Analysis tasks read existing run dirs; they never create one.
 ANALYSIS_TASKS = {
     "summarize",
+    "block_bootstrap",
     "compare",
     "gap_analysis",
     "path_analysis",

@@ -183,7 +183,19 @@ def design_mse(
     C: np.ndarray, sigma2: float, obs: np.ndarray, targets: np.ndarray, Y: np.ndarray
 ) -> float:
     """Mean squared error of target predictions over all available (day, target) entries."""
+    sse, cnt = daily_sq_error(C, sigma2, obs, targets, Y)
+    return float(sse.sum() / cnt.sum())
+
+
+def daily_sq_error(
+    C: np.ndarray, sigma2: float, obs: np.ndarray, targets: np.ndarray, Y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per day: sum of squared target errors and number of available targets, (days,), (days,).
+
+    Kept per day (170) so paired design comparisons can be resampled in blocks of days.
+    """
     pred = predict_targets(C, sigma2, obs, targets, Y)  # (days, |T|)
     truth = Y[:, targets]
     ok = ~np.isnan(truth)
-    return float(np.mean((truth[ok] - pred[ok]) ** 2))
+    err2 = np.where(ok, (np.nan_to_num(truth) - pred) ** 2, 0.0)  # (days, |T|)
+    return err2.sum(axis=1), ok.sum(axis=1)
