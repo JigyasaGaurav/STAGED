@@ -1,0 +1,10 @@
+# 074 swap-audit: per-run-dir tables + combined table/plot (in the n 65k run dir).
+task: swap_audit_summary
+eps_rel: 0.005
+out_dir: results/swap-audit/20261207/conus_n65536_tau0.0035_all_p4096_steps10_audit
+run_dirs:
+  - results/swap-audit/20261207/conus_n8192_tau0.0035_all_p4096_steps10_audit
+  - results/swap-audit/20261207/conus_n16384_tau0.0035_all_p4096_steps10_audit
+  - results/swap-audit/20261207/conus_n65536_tau0.0035_all_p4096_steps10_audit
+  - results/swap-audit/20261207/conus_n16384_tau0.0035_all_p4096_steps30_audit
+  - results/swap-audit/20261207/conus_n16384_tau0.1_all_p4096_steps10_audit

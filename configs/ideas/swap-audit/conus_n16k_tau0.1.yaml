@@ -1,0 +1,4 @@
+# 074 harder regime 2: tau 0.1 (shorter correlation length, more local scores) at n 16k, 10 steps.
+base: conus_n16k.yaml
+output: {exp_name: conus_n16384_tau0.1_all_p4096_steps10_audit}
+problem: {gp: {tau: 0.1}}
