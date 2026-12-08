@@ -1,0 +1,10 @@
+# 079 regional-gap: greedy edge over random under 075's random split vs a matched scattered split vs a 50-station regional
+# gap (buffer 0/25/75 km), panel mn2324, 20 splits; hypotheses in configs/ideas/regional-gap/mn2324_region_buf25.yaml.
+task: split_gap_summary
+out_dir: results/regional-gap/20261207/mn2324_MN_fit2023_test2024_tauML_region50_t20_buf25_k5-10_r20_20splits
+runs:
+  - {label: "075 random (10 existing)", run_dir: results/block-bootstrap/20261207/mn2324_MN_fit2023_test2024_tauML_init0.1_k5-10_r20_daily_20splits, tau: 0.1}
+  - {label: scattered matched, run_dir: results/regional-gap/20261207/mn2324_MN_fit2023_test2024_tauML_scattered_matched_buf25_k5-10_r20_20splits, tau: 0.1}
+  - {label: region buf 0, run_dir: results/regional-gap/20261207/mn2324_MN_fit2023_test2024_tauML_region50_t20_buf0_k5-10_r20_20splits, tau: 0.1}
+  - {label: region buf 25, run_dir: results/regional-gap/20261207/mn2324_MN_fit2023_test2024_tauML_region50_t20_buf25_k5-10_r20_20splits, tau: 0.1}
+  - {label: region buf 75, run_dir: results/regional-gap/20261207/mn2324_MN_fit2023_test2024_tauML_region50_t20_buf75_k5-10_r20_20splits, tau: 0.1}
