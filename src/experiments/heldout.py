@@ -12,6 +12,7 @@ budget k the test MSE at T of greedy and of `n_random` random k-designs from P, 
 predicted MSE (mean posterior variance at T + sigma2).
 045: optional `model.common_mode` (arrowhead precision) and `model.fit_tau` (see src.gp.heldout).
 170: `save_daily: true` also writes per-day test losses of every design to daily_tau<t>_seed<s>.npz.
+079: `split.mode` region/scattered (src.data.splits): contiguous gap and matched control.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import numpy as np
 from src.acquisition.failure import greedy_picks
 from src.data.ghcn import parse_stations, project_km
 from src.data.ghcn_daily import inventory_ids, tmax_panel
+from src.data.splits import station_split
 from src.gp.heldout import (
     arrowhead_precision,
     daily_sq_error,
@@ -135,9 +137,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             if (tau, seed) in done:
                 continue
             rng = seed_everything(seed)
-            perm = rng.permutation(m)
-            nt, no = int(sp_cfg["n_targets"]), int(sp_cfg["n_existing"])
-            T, obs0, P = np.sort(perm[:nt]), np.sort(perm[nt : nt + no]), np.sort(perm[nt + no :])
+            T, obs0, P, split_info = station_split(rng, panel["pts"], sp_cfg)
             # measurements touch only the first m (station) coordinates of the arrowhead
             A0 = Aprior + np.diag(np.isin(np.arange(Aprior.shape[0]), obs0) / s2)
             C0 = np.linalg.inv(A0)[:m, :m]  # (m, m) posterior covariance of f
@@ -147,7 +147,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             ctx = {"A0": A0, "C": Cprior, "s2": s2, "obs0": obs0, "T": T, "panel": panel}
             if save_daily:
                 ctx["daily"] = {"sse": [], "cnt": [], "label": []}
-            key = {"tau": tau, "seed": seed}
+            key = {"tau": tau, "seed": seed, **split_info}
 
             rows = [{**key, **_design_row(ctx, np.zeros(0, dtype=int), "base", 0)}]
             for k in budgets:
