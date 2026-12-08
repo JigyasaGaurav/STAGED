@@ -1,0 +1,16 @@
+# 081 region-selinv (queue 167, subtree D/M x S, parent 073). 071/073's carried selected-inversion greedy for
+# REGION targets (q_i = ||W^1/2 C e_i||^2, W = target indicator), where 069's shifted-diagonal bound does not apply.
+# Cold step: d = C_ii by one LDL' + supernodal Takahashi (078); q bracket from k positive-bucket solves (060 upper
+# bound; Cauchy-Schwarz lower bound sum_b z_b^2/|B_b|, and q_i >= C_ii^2 for i in T). Per step: two solves
+# (v = C e_j, u = C W v) shift every interval exactly; lazy screened argmax (060) evaluates exact q by solves
+# in decreasing upper-bound order until no unevaluated bound can beat the best exact score.
+# Hypotheses fixed before the run (agent doc 081):
+#   H1 region targets, tau 0.0035, P 4096, 10 steps: selinv_carried (lazy, best k of 64/256) total <= 0.3x
+#      direct_carried (exact cold + two solves/step) at n 16k and 65k in >= 2/3 seeds.
+#   H2 identical picks to direct_fresh for all methods in every run, 0 bound violations.
+#   H3 mean exact evaluations per step after the cold step <= 5% of the pool (205).
+#   H4 ablation (n 16k, k 256): lazy total <= 0.5x the 071 contenders-only rule (hi >= max lo).
+base: ../carried-selinv/conus_n16k.yaml
+output: {idea: region-selinv, exp_name: conus_n16384_tau0.0035_region_p4096_k64_lazy_steps10}
+problem: {targets: {kind: region, center: [0.538, 0.19, 0.315], radius: 0.1}}
+selinv: {backend: supernodal, select: lazy, buckets: 64, eval_batch: 64}

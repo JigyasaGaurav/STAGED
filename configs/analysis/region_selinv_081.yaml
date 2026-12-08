@@ -1,0 +1,9 @@
+# 081 region-selinv: per-seed greedy tables (selinv_carried with bucket brackets vs direct carried/fresh).
+task: selinv_summary
+mode: greedy
+run_dirs:
+  - results/region-selinv/20261208/conus_n16384_tau0.0035_region_p4096_k64_lazy_steps10
+  - results/region-selinv/20261208/conus_n16384_tau0.0035_region_p4096_k256_lazy_steps10
+  - results/region-selinv/20261208/conus_n16384_tau0.0035_region_p4096_k256_contenders_steps10
+  - results/region-selinv/20261208/conus_n65536_tau0.0035_region_p4096_k64_lazy_steps10
+  - results/region-selinv/20261208/conus_n65536_tau0.0035_region_p4096_k256_lazy_steps10
