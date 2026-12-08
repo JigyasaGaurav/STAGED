@@ -71,8 +71,9 @@ def greedy_table(rows: list[dict[str, Any]]) -> str:
         by.setdefault(r["seed"], {})[r["method"]] = r
     lines = [
         "| seed | n | fresh s | carried s | selinv s | selinv/carried | selinv/fresh "
-        "| carried/fresh | contenders per step | same picks | viol | carried drift |",
-        "|" + "---|" * 12,
+        "| carried/fresh | contenders per step | evaluated per step | selinv cold s "
+        "| same picks | viol | carried drift |",
+        "|" + "---|" * 14,
     ]
     rat = []
     for seed, m in sorted(by.items()):
@@ -82,6 +83,8 @@ def greedy_table(rows: list[dict[str, Any]]) -> str:
             f"| {seed} | {f['n']} | {f['total_seconds']:.2f} | {c['total_seconds']:.2f} "
             f"| {s['total_seconds']:.2f} | {s['ratio_vs_carried']:.3f} | {s['ratio_vs_fresh']:.3f} "
             f"| {c['ratio_vs_fresh']:.3f} | {' '.join(map(str, s['contenders']))} "
+            f"| {' '.join(map(str, s.get('evaluated', s['contenders'])))} "  # 071 rule: all
+            f"| {s['t_cold_selinv']:.2f} "
             f"| {c['same_picks'] and s['same_picks']} | {s['bound_violations']} "
             f"| {c['carried_q_max_rel_drift']:.1e} |"
         )

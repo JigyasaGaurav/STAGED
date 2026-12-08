@@ -180,3 +180,58 @@ def test_supernodal_ignores_structural_padding() -> None:
     assert np.allclose(
         selected_inverse_diag(Lpad, D, backend="supernodal"), np.diag(np.linalg.inv(A.toarray()))
     )
+
+
+def _m_matrix(n: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    W = sp.triu(sp.random(n, n, density=0.15, random_state=rng), 1)
+    W = (W + W.T).toarray()
+    return np.diag(W.sum(1)) - W + 0.05 * np.eye(n)
+
+
+def test_bucket_q_bracket_known_answer_and_random_targets() -> None:
+    # 167: hi = sum_b z_b^2 >= q >= sum_b z_b^2 / |B_b| for region targets (W = diag(mask))
+    from src.acquisition.screening import bucket_q_bracket, bucket_rhs
+
+    # 2x2 known answer, T = {0, 1} in one bucket: C = [[2,1],[1,2]]/3, z = C 1 = (1, 1)
+    C = np.array([[2.0, 1.0], [1.0, 2.0]]) / 3
+    lo, hi = bucket_q_bracket(C @ np.ones((2, 1)), np.array([2.0]))
+    np.testing.assert_allclose(hi, [1.0, 1.0])  # q = 5/9 each
+    np.testing.assert_allclose(lo, [0.5, 0.5])
+    n = 40
+    A = _m_matrix(n, 5)
+    C = np.linalg.inv(A)
+    rng = np.random.default_rng(0)
+    for k in (1, 3, 7, 15):
+        T = np.sort(rng.choice(n, 15, replace=False))
+        q = np.sum(C[T] ** 2, axis=0)  # (n,) ||W^1/2 C e_i||^2
+        H = bucket_rhs(n, T, k, rng)
+        lo, hi = bucket_q_bracket(C @ H, H.sum(axis=0))
+        assert np.all(lo <= q * (1 + 1e-12)) and np.all(q <= hi * (1 + 1e-12))
+        if k == 15:  # one target per bucket: both sides exact
+            np.testing.assert_allclose(lo, q, rtol=1e-12)
+            np.testing.assert_allclose(hi, q, rtol=1e-12)
+
+
+def test_masked_two_solves_carry_region_q() -> None:
+    # 167: u = C W v, gamma = v'W v carry q_i = (C W C)_ii exactly through observations
+    from scipy.sparse.linalg import splu
+
+    from src.experiments.selinv_greedy import _observe, _two_solves
+    from src.solvers.selinv import carry_delta
+
+    n, s2 = 40, 0.5
+    A = sp.csc_matrix(_m_matrix(n, 7))
+    mask = np.zeros(n, bool)
+    mask[np.arange(0, n, 3)] = True
+    C = np.linalg.inv(A.toarray())
+    q, d = np.sum(C[mask] ** 2, axis=0), np.diag(C).copy()
+    for j in (4, 17, 30):
+        lu = splu(A)
+        v, u, gam = _two_solves(lu, j, n, mask)
+        dd, dq = carry_delta(v, u, d[j], gam, s2)
+        d, q = d + dd, q + dq
+        A = _observe(A, j, s2)
+        C = np.linalg.inv(A.toarray())
+        np.testing.assert_allclose(d, np.diag(C), rtol=1e-10)
+        np.testing.assert_allclose(q, np.sum(C[mask] ** 2, axis=0), rtol=1e-10)

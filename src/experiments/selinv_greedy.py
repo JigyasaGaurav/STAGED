@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import splu
 
+from src.acquisition.screening import bucket_q_bracket, bucket_rhs, is_m_matrix, screened_argmax
 from src.experiments.selinv_screen import _peak_rss_gb, exact_qd
 from src.gp.model import build_problem
 from src.solvers.ordering import metis_nested_dissection
@@ -42,12 +44,75 @@ def _factor(A: sp.csc_matrix) -> Any:
                 options={"Equil": False, "SymmetricMode": True})  # fmt: skip
 
 
-def _two_solves(lu: Any, j: int, n: int) -> tuple[np.ndarray, np.ndarray]:
-    """v = C e_j, u = C v (all targets: W = I) on the current factor, (n,), (n,)."""
+def _two_solves(
+    lu: Any, j: int, n: int, mask: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """v = C e_j, u = C W v, gamma = v'W v on the current factor; W = diag(mask) (None: I)."""
     e = np.zeros(n)
     e[j] = 1.0
-    v = lu.solve(e)
-    return v, lu.solve(v)
+    v = lu.solve(e)  # (n,)
+    wv = v if mask is None else np.where(mask, v, 0.0)
+    return v, lu.solve(wv), float(wv @ v)
+
+
+def _collapse(
+    idx: np.ndarray,
+    sel: np.ndarray,
+    lu: Any,
+    cand: np.ndarray,
+    mask: np.ndarray | None,
+    batch: int,
+    s2: float,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    known: np.ndarray,
+) -> np.ndarray:
+    """Exact scores of pool entries sel[idx]; collapses their intervals in place (lo = hi = q)."""
+    pos = sel[idx]
+    qc, dc = exact_qd(lu, cand[pos], batch, mask)
+    lo[pos], hi[pos] = qc, qc  # exact now; carried exactly from here on
+    known[pos] = True
+    return qc / (s2 + dc)
+
+
+def _cold_bracket(
+    A0: sp.csc_matrix,
+    lu0: Any,
+    cand: np.ndarray,
+    targets: np.ndarray,
+    mask: np.ndarray | None,
+    lam0: float,
+    sc: dict[str, Any],
+    backend: str,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
+    """Cold-step bracket lo <= q <= hi and exact d = C_ii on cand (m,), plus diagnostics.
+
+    All targets (mask None): 069 shifted-diagonal bounds (3 LDL' + Takahashi).
+    Region targets: d from one LDL' + Takahashi; q bracket from k positive-bucket solves on lu0
+    (060 upper bound, Cauchy-Schwarz lower bound), lower bound also >= d_i^2 for i in T.
+    """
+    margin = float(sc.get("fp_margin", 1e-8))
+    c0 = selected_inverse_diag(*ldl_natural(A0), backend=backend)
+    d = c0[cand].copy()
+    if mask is None:
+        h = float(sc["h_frac"]) * lam0
+        eye = sp.identity(A0.shape[0], format="csc")
+        cm = selected_inverse_diag(*ldl_natural(A0 - h * eye), backend=backend)
+        cp = selected_inverse_diag(*ldl_natural(A0 + h * eye), backend=backend)
+        qlo, qhi = shifted_q_bounds(cm[cand], cp[cand], h, lam0)
+        info: dict[str, Any] = {"bracket": "shifted"}
+    else:
+        if not is_m_matrix(A0):
+            raise ValueError("bucket bracket needs an M-matrix A (A^-1 >= 0)")
+        H = bucket_rhs(A0.shape[0], targets, int(sc["buckets"]), rng)  # (n, k)
+        Z = lu0.solve(H)  # (n, k)
+        qlo, qhi = bucket_q_bracket(Z[cand], H.sum(axis=0))
+        qlo = np.where(mask[cand], np.maximum(qlo, d**2), qlo)  # q_i >= C_ii^2 when i in T
+        info = {"bracket": "bucket", "buckets": int(H.shape[1])}
+    # rounding pad (shifted: Q is a difference of two diagonals; bucket: solve round-off), carried
+    pad = margin * qhi
+    return qlo - pad, qhi + pad, d, info
 
 
 def _observe(A: sp.csc_matrix, j: int, sigma2: float) -> sp.csc_matrix:
@@ -65,14 +130,11 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             done = {(r["seed"], r["method"]) for r in map(json.loads, f)}
     sc = cfg["selinv"]
     batch, steps = int(sc.get("batch", 256)), int(cfg["greedy"]["steps"])
-    margin = float(sc.get("fp_margin", 1e-8))
     backend = str(sc.get("backend", "dense"))
     t_warm = warmup_selinv(backend)  # JIT compile/cache load, kept out of the timed sweeps
     for seed in [int(x) for x in cfg["seeds"]]:
         rng = seed_everything(seed)
         prob = build_problem(cfg["problem"], rng)
-        if prob.targets.size != prob.n:
-            raise ValueError("selinv_greedy needs all targets (q_i = (A^-2)_ii)")
         n, s2 = prob.n, prob.sigma2
         t = time.perf_counter()
         perm = metis_nested_dissection(prob.A, **cfg.get("nd_metis", {}))  # new -> old
@@ -80,6 +142,11 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         inv[perm] = np.arange(perm.size)
         A0 = sp.csc_matrix(prob.A[perm][:, perm])
         cand = inv[prob.candidates]  # (m,) permuted ids
+        targets = inv[prob.targets]  # (t,) permuted target ids
+        mask = None
+        if targets.size < n:  # region targets: W = diag(mask)
+            mask = np.zeros(n, bool)
+            mask[targets] = True
         t_order = time.perf_counter() - t
 
         # --- referee: fresh direct scoring every step (also gives exact q per step) ---
@@ -87,7 +154,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         for _ in range(steps):
             t = time.perf_counter()
             lu = _factor(A)
-            q, d = exact_qd(lu, cand, batch)  # all pool columns (picked ones masked below)
+            q, d = exact_qd(lu, cand, batch, mask)  # all pool columns (picked ones masked below)
             g = np.where(alive, q / (s2 + d), -np.inf)
             b = int(np.argmax(g))
             t_fresh.append(time.perf_counter() - t)
@@ -102,7 +169,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         # --- direct_carried: exact cold step + two solves per step ---
         t = time.perf_counter()
         lu = _factor(A0)
-        q, d = exact_qd(lu, cand, batch)
+        q, d = exact_qd(lu, cand, batch, mask)
         t_cold_dc = time.perf_counter() - t
         t_dc, A, alive, picks, drift = [], A0, np.ones(cand.size, bool), [], 0.0
         for k in range(steps):
@@ -114,8 +181,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             b = int(np.argmax(g))
             j = int(cand[b])
             if k < steps - 1:  # v = C_k e_j, u = C_k v on the PRE-observation matrix
-                v, u = _two_solves(lu, j, n)
-                dd, dq = carry_delta(v[cand], u[cand], float(d[b]), float(v @ v), s2)
+                v, u, gam = _two_solves(lu, j, n, mask)
+                dd, dq = carry_delta(v[cand], u[cand], float(d[b]), gam, s2)
                 d, q = d + dd, q + dq
             alive[b] = False
             A = _observe(A, j, s2)
@@ -125,44 +192,55 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                      "total_seconds": float(np.sum(t_dc)), "picks": picks,
                      "carried_q_max_rel_drift": drift})  # fmt: skip
 
-        # --- selinv_carried: 069 cold bounds, intervals shifted exactly per step ---
-        lam0 = float(prob.lam_floor)
-        h = float(sc["h_frac"]) * lam0
-        eye = sp.identity(n, format="csc")
+        # --- selinv_carried: cold bracket on q (069 shifted / 060 buckets), shifted exactly ---
+        select, eval_batch = str(sc.get("select", "contenders")), int(sc.get("eval_batch", 64))
         t = time.perf_counter()
-        c0 = selected_inverse_diag(*ldl_natural(A0), backend=backend)
-        cm = selected_inverse_diag(*ldl_natural(A0 - h * eye), backend=backend)
-        cp = selected_inverse_diag(*ldl_natural(A0 + h * eye), backend=backend)
-        qlo, qhi = shifted_q_bounds(cm[cand], cp[cand], h, lam0)
-        pad = margin * qhi  # Q is a difference of two diagonals: rounding pad, carried unchanged
-        lo, hi, d = qlo - pad, qhi + pad, c0[cand].copy()
+        lu0 = _factor(A0)
+        lo, hi, d, info = _cold_bracket(A0, lu0, cand, targets, mask, float(prob.lam_floor),
+                                        sc, backend, rng)  # fmt: skip
         t_cold = time.perf_counter() - t
-        t_sc, A, alive, picks, cont_n, viol = [], A0, np.ones(cand.size, bool), [], [], 0
+        known = np.zeros(cand.size, bool)  # interval collapsed to the exact q (carried exactly)
+        t_sc, A, alive, picks, cont_n, eval_n = [], A0, np.ones(cand.size, bool), [], [], []
+        viol = 0
         for k in range(steps):
             t = time.perf_counter()
-            lu = _factor(A)  # A_k (contender solves and the update solves)
+            lu = lu0 if k == 0 else _factor(A)  # A_k (exact solves and the update solves)
             glo = np.where(alive, lo / (s2 + d), -np.inf)
             ghi = np.where(alive, hi / (s2 + d), -np.inf)
             cont = np.flatnonzero(ghi >= glo.max())
             rq = ref_q[k]  # untimed-cheap diagnostic: intervals contain the referee's exact q
             viol += int(np.sum(alive & ((rq < lo * (1 - 1e-9)) | (rq > hi * (1 + 1e-9)))))
-            qc, dc = exact_qd(lu, cand[cont], batch)
-            lo[cont], hi[cont] = qc, qc  # exact now; carried exactly from here on
-            ib = int(np.argmax(qc / (s2 + dc)))
-            b, j = int(cont[ib]), int(cand[cont[ib]])
+            exact = partial(_collapse, sel=cont, lu=lu, cand=cand, mask=mask, batch=batch,
+                            s2=s2, lo=lo, hi=hi, known=known)  # fmt: skip
+
+            if select == "lazy":  # 060 screened argmax over the contenders, exact ones first
+                ub = ghi[cont].copy()
+                kc = known[cont]
+                init = None
+                if kc.any():
+                    i0 = int(np.flatnonzero(kc)[np.argmax(ub[kc])])
+                    init = (i0, float(ub[i0]))
+                ub[kc] = -np.inf
+                ib, _, n_eval = screened_argmax(ub, exact, eval_batch, init)
+            else:  # 071: exact solves for every contender
+                ib, n_eval = int(np.argmax(exact(np.arange(cont.size)))), int(cont.size)
+            b = int(cont[ib])
+            j = int(cand[b])
             if k < steps - 1:
-                v, u = _two_solves(lu, j, n)
-                dd, dq = carry_delta(v[cand], u[cand], float(dc[ib]), float(v @ v), s2)
+                v, u, gam = _two_solves(lu, j, n, mask)
+                dd, dq = carry_delta(v[cand], u[cand], float(d[b]), gam, s2)
                 d, lo, hi = d + dd, lo + dq, hi + dq
             alive[b] = False
             A = _observe(A, j, s2)
             t_sc.append(time.perf_counter() - t + (t_cold if k == 0 else 0.0))
             cont_n.append(int(cont.size))
+            eval_n.append(int(n_eval))
             picks.append(b)
         rows.append({**base, "method": "selinv_carried", "step_seconds": t_sc,
                      "total_seconds": float(np.sum(t_sc)), "picks": picks,
-                     "contenders": cont_n, "bound_violations": viol,
+                     "contenders": cont_n, "evaluated": eval_n, "bound_violations": viol,
                      "t_cold_selinv": t_cold, "backend": backend, "t_jit_warmup": t_warm,
+                     "select": select, "targets": int(targets.size), **info,
                      "peak_rss_gb": _peak_rss_gb()})  # fmt: skip
         for r in rows:
             r["same_picks"] = r["picks"] == ref_picks

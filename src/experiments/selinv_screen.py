@@ -33,8 +33,13 @@ from src.solvers.selinv import (
 from src.utils.io import append_jsonl, seed_everything, write_json
 
 
-def exact_qd(lu: Any, cand: np.ndarray, batch: int) -> tuple[np.ndarray, np.ndarray]:
-    """q_i = ||A^{-1} e_i||^2 and d_i = (A^{-1})_ii for cand (m,), solving in batches."""
+def exact_qd(
+    lu: Any, cand: np.ndarray, batch: int, mask: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """q_i = ||W^{1/2} A^{-1} e_i||^2 and d_i = (A^{-1})_ii for cand (m,), solving in batches.
+
+    mask: (n,) bool target indicator (W = diag(mask)); None means all targets (W = I).
+    """
     n = lu.shape[0]
     q, d = np.empty(cand.size), np.empty(cand.size)
     for s in range(0, cand.size, batch):
@@ -42,7 +47,7 @@ def exact_qd(lu: Any, cand: np.ndarray, batch: int) -> tuple[np.ndarray, np.ndar
         E = np.zeros((n, c.size))
         E[c, np.arange(c.size)] = 1.0
         X = lu.solve(E)  # (n, b)
-        q[s : s + c.size] = np.sum(X**2, axis=0)
+        q[s : s + c.size] = np.sum((X if mask is None else X[mask]) ** 2, axis=0)
         d[s : s + c.size] = X[c, np.arange(c.size)]
     return q, d
 
