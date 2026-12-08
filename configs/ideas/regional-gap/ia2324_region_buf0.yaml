@@ -1,0 +1,4 @@
+# 079: buffer 0 variant of ia2324_region_buf25.yaml (hypotheses there).
+base: ia2324_region_buf25.yaml
+split: {buffer_km: 0.0}
+output: {exp_name: ia2324_IA_fit2023_test2024_tauML_region50_t20_buf0_k5-10_r20_20splits}
