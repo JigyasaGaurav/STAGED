@@ -1,0 +1,4 @@
+# 170 panel MN fit 2022 / test 2023 (047), per-day losses saved. Hypotheses in mn2324.yaml.
+base: ../heldout-robustness/mn2223_tauml.yaml
+save_daily: true
+output: {root: results, idea: block-bootstrap, exp_name: mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20_daily}
