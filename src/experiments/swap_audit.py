@@ -10,6 +10,8 @@ solves on A_S per j). Delta_{j->j} = 0 is a built-in check. Per seed:
 - selinv audit: the greedy's carried intervals [lo, hi] on q(A_S) shift exactly by the removal
   terms; (j, i) whose upper Delta reaches the best lower Delta get exact q solves (once per i).
 - local search (direct, optional): apply the best positive swap and re-audit, up to max_swaps.
+- 031 online bound: OPT <= min_t F(S_t) + (sum of the k largest upper gains at step t); with the
+  local search this brackets the optimality gap: F_local / F - 1 <= gap <= opt_upper / F - 1.
 Every factor/solve is timed; containment of the exact q in [lo, hi] is an untimed diagnostic.
 """
 
@@ -135,6 +137,11 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
         viol = int(np.sum(alive & ((q < g["lo"] * (1 - 1e-9)) | (q > g["hi"] * (1 + 1e-9)))))
         d_drift = float(np.max(np.abs(g["d"] - da["d"]) / da["d"]))
         Dpos = da["D"][np.isfinite(da["D"])]
+        # 031 online bound OPT <= F(S_t) + topk_t, t = 0..k (t = k from exact gains at A_S)
+        Ft = np.concatenate([[0.0], np.cumsum(g["gains"])])  # (k+1,)
+        g_fin = np.where(alive, da["q"] / (s2 + da["d"]), -np.inf)
+        ub = np.array(g["topk_upper"] + [float(np.sum(np.sort(g_fin)[-steps:]))]) + Ft
+        opt_ub = float(ub.min())
         # local search (direct): apply the best positive swap, re-audit, repeat
         cur, A, F_cur, ls = list(S), A_S, F, []
         audit = da
@@ -164,6 +171,8 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             "selinv_contenders": sa["contenders"], "certified_eps": sa["certified_eps"],
             "eps_rel": eps_rel, "max_upper_rel": sa["max_upper"] / F,
             "bound_violations": viol, "d_max_rel_drift": d_drift,
+            "opt_upper": opt_ub, "opt_upper_step": int(ub.argmin()),
+            "greedy_over_opt_lb": F / opt_ub, "best_found_over_opt_lb": F_cur / opt_ub,
             "local_search": ls, "F_local": F_cur, "local_gain_rel": (F_cur - F) / F,
             "local_search_converged": audit["max_delta"] <= 1e-12 * F,
             "audit_over_greedy": sa["seconds"] / float(np.sum(g["step_seconds"])),

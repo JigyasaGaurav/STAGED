@@ -16,7 +16,8 @@ from src.utils.io import write_json
 
 COLS = ("| seed | n | steps | tau | F | max Delta / F | positive swaps | best swap (out, in) "
         "| local swaps | local gain / F | converged | greedy s | selinv audit s | direct audit s "
-        "| audit/greedy | audit contenders | agree | viol |")  # fmt: skip
+        "| audit/greedy | audit contenders | agree | viol "
+        "| greedy/OPT >= | best found/OPT >= |")  # fmt: skip
 
 
 def _row(r: dict[str, Any], tau: float) -> str:
@@ -26,8 +27,14 @@ def _row(r: dict[str, Any], tau: float) -> str:
         f"| {tuple(r['best_swap'])} | {len(r['local_search'])} | {r['local_gain_rel']:.2e} "
         f"| {r['local_search_converged']} | {r['greedy_seconds']:.2f} | {r['selinv_seconds']:.3f} "
         f"| {r['direct_seconds']:.2f} | {r['audit_over_greedy']:.3f} | {r['selinv_contenders']} "
-        f"| {r['selinv_agree']} | {r['bound_violations']} |"
+        f"| {r['selinv_agree']} | {r['bound_violations']} | {_lb(r, 'greedy_over_opt_lb')} "
+        f"| {_lb(r, 'best_found_over_opt_lb')} |"
     )
+
+
+def _lb(r: dict[str, Any], key: str) -> str:
+    """031 bound ratio if the run logged it (074 runs before the bound was added did not)."""
+    return f"{r[key]:.4f}" if key in r else "-"
 
 
 def cell(rd: Path) -> dict[str, Any]:
@@ -71,7 +78,7 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
     cells = [cell(Path(rd)) for rd in cfg["run_dirs"]]
     allrows = []
     for c in cells:
-        lines = [COLS, "|" + "---|" * 18] + [_row(r, c["tau"]) for r in c["rows"]]
+        lines = [COLS, "|" + "---|" * 20] + [_row(r, c["tau"]) for r in c["rows"]]
         (Path(c["run_dir"]) / "swap_audit_summary.md").write_text("\n".join(lines) + "\n")
         allrows += [_row(r, c["tau"]) for r in c["rows"]]
     out = Path(cfg["out_dir"])
@@ -85,6 +92,7 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
                     "local_gain_rel": [r["local_gain_rel"] for r in c["rows"]],
                     "audit_over_greedy": [r["audit_over_greedy"] for r in c["rows"]],
                     "agree": int(sum(r["selinv_agree"] for r in c["rows"])),
+                    "greedy_over_opt_lb": [r.get("greedy_over_opt_lb") for r in c["rows"]],
                     "violations": int(sum(r["bound_violations"] for r in c["rows"]))})  # fmt: skip
     write_json(out / "swap_audit_summary.json", agg)
     plot(cells, eps_rel, out / "swap_audit_summary.pdf")
@@ -93,6 +101,6 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
     head += [f"| {a['n']} | {a['steps']} | {a['tau']:g} | {a['within_eps']}/{a['n_seeds']} "
              f"| {a['one_swap_optimal']}/{a['n_seeds']} | {a['agree']}/{a['n_seeds']} "
              f"| {a['violations']} |" for a in agg]  # fmt: skip
-    text = "\n".join(head) + "\n\n" + "\n".join([COLS, "|" + "---|" * 18] + allrows) + "\n"
+    text = "\n".join(head) + "\n\n" + "\n".join([COLS, "|" + "---|" * 20] + allrows) + "\n"
     (out / "swap_audit_summary.md").write_text(text)
     print(text)

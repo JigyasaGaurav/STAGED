@@ -82,7 +82,8 @@ def carried_selinv_greedy(
     exact solves, then two solves shift every interval exactly. ref_q (per-step exact q) only
     feeds the containment diagnostic. carry_last also applies the update for the last pick, so
     lo, hi, d describe A_S (the audit of 074 needs them). Returns picks, exact gains of the
-    picks, timings, contenders, violations, final lo/hi/d and the alive mask.
+    picks, timings, contenders, violations, final lo/hi/d, the alive mask, and per step the sum of
+    the `steps` largest upper gains (031's online bound on the k-set optimum, no extra solves).
     """
     n = A0.shape[0]
     batch, margin = int(sc.get("batch", 256)), float(sc.get("fp_margin", 1e-8))
@@ -98,12 +99,15 @@ def carried_selinv_greedy(
     lo, hi, d = qlo - pad, qhi + pad, c0[cand].copy()
     t_cold = time.perf_counter() - t
     t_sc, A, alive, picks, gains, cont_n, viol = [], A0, np.ones(cand.size, bool), [], [], [], 0
+    topk: list[float] = []
     for k in range(steps):
         t = time.perf_counter()
         lu = _factor(A)  # A_k (contender solves and the update solves)
         glo = np.where(alive, lo / (s2 + d), -np.inf)
         ghi = np.where(alive, hi / (s2 + d), -np.inf)
         cont = np.flatnonzero(ghi >= glo.max())
+        # 031 online bound: OPT_k <= F(S_t) + sum of the k largest upper gains (M-matrix A)
+        topk.append(float(np.sum(np.partition(ghi[alive], -min(steps, int(alive.sum())))[-steps:])))
         if ref_q is not None:  # untimed-cheap diagnostic: intervals contain the exact q
             rq = ref_q[k]
             viol += int(np.sum(alive & ((rq < lo * (1 - 1e-9)) | (rq > hi * (1 + 1e-9)))))
@@ -124,6 +128,7 @@ def carried_selinv_greedy(
         gains.append(float(gc[ib]))
     return {"picks": picks, "gains": gains, "step_seconds": t_sc, "t_cold": t_cold,
             "contenders": cont_n, "bound_violations": viol, "lo": lo, "hi": hi, "d": d,
+            "topk_upper": topk,
             "alive": alive, "A_final": A}  # fmt: skip
 
 

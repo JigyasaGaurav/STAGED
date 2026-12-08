@@ -76,3 +76,31 @@ def test_selinv_audit_matches_direct_audit() -> None:
     assert np.isclose(sa["max_delta"], da["max_delta"], rtol=1e-10)
     assert sa["best"] == da["best"]
     assert 1 <= sa["contenders"] <= n
+
+
+def test_online_bound_brackets_brute_force_optimum() -> None:
+    # 031 bound from 073's carried greedy: greedy F <= OPT (all 3-subsets) <= min_t F_t + topk_t
+    from itertools import combinations
+
+    from src.experiments.selinv_greedy import carried_selinv_greedy
+
+    side, s2, k = 6, 0.5, 3
+    P1 = sp.diags([-np.ones(side - 1), 2 * np.ones(side), -np.ones(side - 1)], [-1, 0, 1])
+    I1 = sp.identity(side)
+    A0 = sp.csc_matrix(sp.kron(P1, I1) + sp.kron(I1, P1) + 0.05 * sp.identity(side**2))
+    cand = np.array([0, 3, 7, 10, 14, 17, 20, 22, 27, 29, 33, 35])
+    lam0 = float(np.linalg.eigvalsh(A0.toarray())[0]) * (1 - 1e-9)
+    g = carried_selinv_greedy(A0, cand, s2, k, lam0, {"h_frac": 0.1}, carry_last=True)
+    tr0 = np.trace(np.linalg.inv(A0.toarray()))
+
+    def F(S: tuple[int, ...]) -> float:
+        A = A0.toarray().copy()
+        A[cand[list(S)], cand[list(S)]] += 1.0 / s2
+        return tr0 - np.trace(np.linalg.inv(A))
+
+    opt = max(F(S) for S in combinations(range(cand.size), k))
+    Fg = F(tuple(g["picks"]))
+    assert np.isclose(Fg, sum(g["gains"]), rtol=1e-10)
+    Ft = np.concatenate([[0.0], np.cumsum(g["gains"])])[:k]
+    ub = float(np.min(Ft + np.array(g["topk_upper"])))
+    assert Fg <= opt * (1 + 1e-12) and opt <= ub * (1 + 1e-12)
