@@ -1,0 +1,4 @@
+# 176: 073's 10-step greedy at n 65k with the supernodal backend (073 sparse_jit: selinv/carried 0.06-0.12).
+base: ../selinv-jit/greedy_n65k.yaml
+output: {idea: supernodal-selinv, exp_name: greedy_n65k_supernodal}
+selinv: {backend: supernodal}
