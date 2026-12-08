@@ -90,8 +90,13 @@ def bootstrap(
 
 def sp_txt(b: dict[str, Any]) -> str:
     """Per-split R in % and their std, for the table."""
-    per = ", ".join(f"{100 * x:.1f}" for x in b["R_per_split"])
-    return f"{per} ({100 * b['R_split_std']:.1f})"
+    vals = b["R_per_split"]
+    per = ", ".join(f"{100 * x:.1f}" for x in vals) if len(vals) <= 5 else ""
+    txt = f"{per} (mean {100 * b['R_split_mean']:.1f}, std {100 * b['R_split_std']:.1f}"
+    if "R_split_t95" in b:
+        lo, hi = b["R_split_t95"]
+        txt += f", t95 [{100 * lo:.1f}, {100 * hi:.1f}]"
+    return txt + ")"
 
 
 def plot(res: list[dict[str, Any]], blocks: list[int], k: int, path: Path) -> None:
@@ -137,13 +142,19 @@ def run(cfg: dict[str, Any], _run_dir: Path | None) -> None:
             per = [1.0 - g.sum() / q.sum() for g, q, _ in (paired_series([p], k) for p in paths)]
             b["R_per_split"] = [float(x) for x in per]
             b["R_split_std"] = float(np.std(per, ddof=1)) if len(per) > 1 else 0.0
+            b["R_split_mean"] = float(np.mean(per))
+            if len(per) > 1:  # t-interval of the mean per-split R (splits independent)
+                from scipy.stats import t as student_t
+
+                half = student_t.ppf(0.975, len(per) - 1) * b["R_split_std"] / np.sqrt(len(per))
+                b["R_split_t95"] = [b["R_split_mean"] - half, b["R_split_mean"] + half]
             r["by_budget"][str(k)] = b
         write_json(rd / "block_bootstrap.json", r)
         res.append(r)
     out = Path(cfg["out_dir"])
     write_json(out / "block_bootstrap_summary.json", res)
     plot(res, blocks, max(budgets), out / "block_bootstrap_summary.pdf")
-    lines = ["| panel | k | splits | days | R | R per split (std) | lag-1 of d_t | "
+    lines = ["| panel | k | splits | days | R | R per split | lag-1 of d_t | "
              + " | ".join(f"L {L}: 95% CI (SE)" for L in blocks) + " |",
              "|" + "---|" * (7 + len(blocks))]  # fmt: skip
     for r in res:
