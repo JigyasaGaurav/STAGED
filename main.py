@@ -87,6 +87,12 @@ def _heldout_compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _split_gap_summary(cfg, run_dir):
+    from src.analysis.split_gap_summary import run
+
+    run(cfg, run_dir)
+
+
 def _failure_summary(cfg, run_dir):
     from src.analysis.failure_summary import run
 
@@ -102,6 +108,7 @@ TASKS = {
     "block_bootstrap": _block_bootstrap,
     "heldout_summary": _heldout_summary,
     "heldout_compare": _heldout_compare,
+    "split_gap_summary": _split_gap_summary,
     "realized_summary": _realized_summary,
     "summarize": _summarize,
     "compare": _compare,
@@ -118,6 +125,7 @@ ANALYSIS_TASKS = {
     "failure_summary",
     "realized_summary",
     "heldout_summary",
+    "split_gap_summary",
     "heldout_compare",
 }
 

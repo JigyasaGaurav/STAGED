@@ -50,3 +50,27 @@ def test_bad_mode_raises() -> None:
         station_split(
             np.random.default_rng(0), np.zeros((5, 2)), {"mode": "x", "n_targets": 1, "n_region": 3}
         )
+
+
+def test_split_gap_summary_known_edge(tmp_path) -> None:
+    # two splits: greedy 8 vs random mean 10 (edge 0.2) and greedy 9 vs 10 (edge 0.1) -> mean 0.15
+    import json
+
+    from src.analysis.split_gap_summary import summarize
+
+    rows = []
+    for seed, g in ((1, 8.0), (2, 9.0)):
+        geo = {"n_pool": 30, "n_obs0": 70, "n_hidden": 2, "radius_km": 300.0}
+        rows.append({"tau": 0.1, "seed": seed, "design": "base", "budget": 0, "rep": -1,
+                     "mse_test": 12.0, "mse_train": 12.0, "pred_mse": 11.0, **geo})  # fmt: skip
+        rows.append({"tau": 0.1, "seed": seed, "design": "greedy", "budget": 10, "rep": -1,
+                     "mse_test": g, "mse_train": g, "pred_mse": 9.0, **geo})  # fmt: skip
+        for rep, v in enumerate((9.0, 11.0)):
+            rows.append({"tau": 0.1, "seed": seed, "design": "random", "budget": 10, "rep": rep,
+                         "mse_test": v, "mse_train": v, "pred_mse": 10.0, **geo})  # fmt: skip
+    (tmp_path / "metrics.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    res = summarize({"runs": [{"label": "x", "run_dir": str(tmp_path), "tau": 0.1}]})
+    assert len(res) == 1 and np.isclose(res[0]["edge_mean"], 0.15)
+    assert res[0]["frac_greedy_wins"] == 1.0 and res[0]["n_pool"] == 30
+    lo, hi = res[0]["edge_t95"]
+    assert lo < 0.15 < hi
