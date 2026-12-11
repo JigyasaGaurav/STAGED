@@ -18,6 +18,7 @@ dev = [
 
 [tool.uv]
 package = false
+python-preference = "only-managed"
 
 [tool.ruff]
 line-length = 100

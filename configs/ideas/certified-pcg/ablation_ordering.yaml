@@ -1,0 +1,10 @@
+# Direct baseline only: LU fill, setup and solve time under natural vs fill-reducing orderings.
+base: _base.yaml
+output: {exp_name: ablation_ordering}
+sweep:
+  graph.side: [16, 32, 64]
+  gp.tau: [0.2]
+methods:
+  - {name: lu_natural, type: direct, ordering: NATURAL, batch: 256}
+  - {name: lu_mmd_ata_plus_a, type: direct, ordering: MMD_AT_PLUS_A, batch: 256}
+  - {name: lu_colamd, type: direct, ordering: COLAMD, batch: 256}

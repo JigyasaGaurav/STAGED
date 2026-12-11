@@ -21,3 +21,4 @@ __pycache__/
 *.pyc
 .ruff_cache/
 .pytest_cache/
+.serena/

@@ -1,0 +1,11 @@
+# Five prospective greedy steps on small graphs; per-step decisions on identical states.
+base: _base.yaml
+output: {exp_name: greedy_steps}
+greedy_steps: 5
+sweep:
+  graph.kind: [grid]
+  gp.tau: [1.0, 0.05]
+methods:
+  - {name: uniform_1e-4, type: uniform_pcg, tol: 1.0e-4, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: fixed_20, type: fixed_budget, iters: 20, precond: {kind: jacobi}}
+  - {name: adaptive, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, precond: {kind: jacobi}}

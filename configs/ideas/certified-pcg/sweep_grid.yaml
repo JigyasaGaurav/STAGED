@@ -1,0 +1,9 @@
+# Main sweep, weighted 2D grids: n = 256, 1024, 4096 x tau x {all, regional} targets.
+base: _base.yaml
+output: {exp_name: sweep_grid}
+problem:
+  graph: {kind: grid, side: 16, weight_low: 0.5, weight_high: 1.5}
+sweep:
+  graph.side: [16, 32, 64]
+  gp.tau: [1.0, 0.2, 0.05]
+  targets.kind: [all, region]
