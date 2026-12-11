@@ -1,0 +1,6 @@
+# uv run python main.py --config configs/analysis/ordering_summary.yaml run_dirs=[...] [out_dir=...]
+# Paired fill / flop ratios of direct-solver orderings across graph settings (029 periodic-nd).
+task: ordering_summary
+run_dirs: ???
+references: [direct_mmd, direct_ndgrid]
+out_dir: null

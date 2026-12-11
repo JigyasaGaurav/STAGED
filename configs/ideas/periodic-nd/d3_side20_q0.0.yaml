@@ -1,0 +1,7 @@
+# 029 shard: 3D torus side 20, rewire_frac 0.0, tau 0.1, 5 seeds.
+base: _base.yaml
+output: {exp_name: d3_side20_tau0.1_q0.0_p256}
+problem:
+  graph: {dim: 3, side: 20}
+sweep:
+  graph.rewire_frac: [0.0]

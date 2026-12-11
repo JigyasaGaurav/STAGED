@@ -11,6 +11,7 @@ All PCG methods share the preconditioner, zero initial guess, and candidate pool
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +26,7 @@ from src.acquisition.bounds import (
     score_intervals,
     score_intervals_fp,
 )
+from src.acquisition.global_bound import topk_sum
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import BlockPCG, WorkCounter, col_index, make_pcg
@@ -56,7 +58,9 @@ class Selection:
 # Cost of one single-column preconditioner application in sparse-matvec equivalents.
 # Jacobi is a diagonal scale. SSOR is two triangular solves that together touch every
 # nonzero of A once, about the cost of one matvec.
-PRECOND_MATVEC_COST = {"none": 0.0, "jacobi": 0.0, "ssor": 1.0}
+# Work of one preconditioner apply in fine-level matvec equivalents. amg: pyamg's measured
+# V-cycle complexity is 2.9-3.1 on the 3D grids side 12-32 (022), so count 3.
+PRECOND_MATVEC_COST = {"none": 0.0, "jacobi": 0.0, "ssor": 1.0, "amg": 3.0}
 
 
 def _with_equiv(work: WorkCounter, precond_kind: str) -> dict[str, float]:
@@ -89,6 +93,8 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
             "factor_nnz": fac.factor_nnz,
             "factor_ordering": fac.ordering,
             "factor_seconds": fac.setup_seconds,
+            "chol_nnz": fac.chol_nnz,
+            "chol_factor_flops": fac.chol_factor_flops,
             "solves": int(prob.candidates.size),
         },
     )
@@ -214,7 +220,45 @@ class Elimination:
     hi: np.ndarray  # (m,)
     trace: list[dict[str, Any]]
     state_bytes: int
+    tighten_matvecs: int = 0  # matvecs spent after certification by `_tighten_topk`
     fp_info: dict[str, float] = field(default_factory=dict)  # fp-safe diagnostics (empty if off)
+
+
+def _tighten_topk(
+    cfg: dict[str, Any],
+    lo: np.ndarray,
+    hi: np.ndarray,
+    solver: Any,
+    cap: int,
+    advance: Callable[[np.ndarray], None],
+    work: WorkCounter,
+) -> int:
+    """Post-certification phase (idea 033): shrink the intervals that set the global bound.
+
+    The online bound of `global_bound.py` adds the k largest upper bounds TopSum_k(h); after
+    elimination, retired columns only have "h below the winner", which is loose. Keep stepping
+    the columns among the current top-k of h whose relative width (h - l) / l exceeds `rel`,
+    until TopSum_k(h) - TopSum_k(l) <= rel * TopSum_k(l). If every top-k column has width
+    <= rel * l, the stop rule holds, so the loop ends once those columns are tight. The pick
+    is unchanged: intervals only shrink, and the winner's l already exceeds every other h.
+    cfg: tighten_topk (k, 0 = off), tighten_rel (default 0.01). Returns matvecs spent.
+    """
+    k = int(cfg.get("tighten_topk", 0))
+    if k <= 0:
+        return 0
+    rel = float(cfg.get("tighten_rel", 0.01))
+    mv0 = work.matvecs
+    while True:
+        top = np.argsort(-hi, kind="stable")[:k]  # (k,) current top-k of upper bounds
+        s_lo = topk_sum(lo, k)
+        if hi[top].sum() - s_lo <= rel * s_lo:
+            break
+        wide = (hi[top] - lo[top]) > rel * lo[top]
+        act = top[wide & ~solver.done[top] & (solver.iters[top] < cap)]
+        if act.size == 0:  # converged or capped: the bound cannot be tightened further
+            break
+        advance(act)
+    return work.matvecs - mv0
 
 
 def eliminate(
@@ -280,28 +324,18 @@ def eliminate(
         fp_lam = gershgorin_floor(prob.A)  # replaces the exact-model floor tau
         fp_info = {"fp_lam": fp_lam, "fp_lam_model": float(prob.lam_floor)}
         fp_info["fp_max_eta_over_r"] = 0.0
-    while True:
-        if warm_eval:
-            act = np.arange(m)
-            Rres = R_true
-            Xact = solver.iterate(act)
-            Eact = E
-            warm_eval = False
-        else:
-            eligible = active & ~solver.done & (solver.iters < cap)
-            if allocation == "race" and rounds >= race_from:
-                act = _race_columns(eligible, active, lo, hi, race_width)
-            else:
-                act = np.flatnonzero(eligible)
-            if act.size == 0:  # nothing left that can move: cap or exact convergence
-                break
-            solver.step(act, chunk)
-            rounds += 1
-            Xact = solver.iterate(act)  # (n, |act|) float64
-            Eact = np.take(E, act, axis=1)
-            _, Rres = solver.true_residual(act, Eact, Xact)
-            R_true[:, col_index(act)] = Rres
-            solver.after_check(act, Rres)  # mixed precision may restart columns here
+
+    def advance(act: np.ndarray) -> None:
+        """Step columns `act` by one chunk, check their true residuals, shrink intervals."""
+        solver.step(act, chunk)
+        Xact = solver.iterate(act)  # (n, |act|) float64
+        Eact = np.take(E, act, axis=1)
+        _, Rres = solver.true_residual(act, Eact, Xact)
+        R_true[:, col_index(act)] = Rres
+        solver.after_check(act, Rres)  # mixed precision may restart columns here
+        refine(act, Xact, Eact, Rres)
+
+    def refine(act: np.ndarray, Xact: np.ndarray, Eact: np.ndarray, Rres: np.ndarray) -> None:
         if fp_safe:
             eta_norm = residual_error_norm(prob.A, Xact, cand[act], fp_eta, fp_stats)  # (|act|,)
             if fp_eta == "exact":  # |A||X| is one extra sparse product per column
@@ -320,6 +354,22 @@ def eliminate(
             )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
         hi[act] = np.minimum(hi[act], h_new)
+
+    while True:
+        if warm_eval:
+            act = np.arange(m)
+            refine(act, solver.iterate(act), E, R_true)
+            warm_eval = False
+        else:
+            eligible = active & ~solver.done & (solver.iters < cap)
+            if allocation == "race" and rounds >= race_from:
+                act = _race_columns(eligible, active, lo, hi, race_width)
+            else:
+                act = np.flatnonzero(eligible)
+            if act.size == 0:  # nothing left that can move: cap or exact convergence
+                break
+            advance(act)
+            rounds += 1
 
         alive = np.flatnonzero(active)
         b = alive[np.argmax(lo[alive])]
@@ -341,9 +391,13 @@ def eliminate(
         if gap <= eps_abs + eps_rel * lb:
             status = "eps_certified"
             break
+    tighten_mv = 0
+    if status != "cap_unresolved":  # an unresolved pick has nothing to certify globally
+        tighten_mv = _tighten_topk(cfg, lo, hi, solver, cap, advance, work)
     return Elimination(
         int(b), status, float(gap), active, solver.full_iterate(), R_true, solver.iters, rounds,
-        lo, hi, trace, solver.state_bytes + (R_true.nbytes if X0 is not None else 0), fp_info,
+        lo, hi, trace, solver.state_bytes + (R_true.nbytes if X0 is not None else 0), tighten_mv,
+        fp_info,
     )  # fmt: skip
 
 
@@ -369,10 +423,11 @@ def adaptive_selection(
             "iters_max": int(el.iters.max()),
             "iters_mean": float(el.iters.mean()),
             "rounds": el.rounds,
+            "tighten_matvecs": el.tighten_matvecs,
+            **el.fp_info,
             "trace": el.trace,
             # Final certified intervals, only on request (tests, diagnostics): (m,) each.
             **({"lo": el.lo.copy(), "hi": el.hi.copy()} if cfg.get("keep_intervals") else {}),
-            **el.fp_info,
             **(extra or {}),
         },
     )

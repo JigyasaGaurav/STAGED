@@ -1,0 +1,4 @@
+# Ablation: 10x tighter tolerance (rel 0.001).
+base: grid3d_side32.yaml
+output: {exp_name: grid3d_side32_p256_top20_rel0.001}
+certified: {tighten_rel: 0.001}

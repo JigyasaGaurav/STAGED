@@ -24,6 +24,12 @@ NUMERIC = [
     "rel_regret",
     "true_rel_gap",
     "fp_lam",  # fp-safe certificate: Gershgorin floor of the stored matrix
+    # patch_adaptive diagnostics (024); absent for other methods, skipped then.
+    "patch_seconds",
+    "warm_retired_frac",
+    "warm_rnorm_median",
+    "ball_size_mean",
+    "iters_mean",
 ]
 MAXED = ["fp_max_eta_over_r"]  # worst case over runs: rounding term / computed residual
 

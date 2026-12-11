@@ -4,6 +4,10 @@ For every sweep point and seed, the direct LU solve gives exact scores. Every me
 then picks on the same posterior. After each step the reference winner is added to the
 observed set, so all methods face identical states at every step. This isolates
 per-step decision error from compounding path differences.
+
+At large n the per-step direct referee dominates the run time; `direct.steps` restricts
+it to chosen steps and takes exact scores from an exact Woodbury method in between
+(see `_referee_plan`).
 """
 
 from __future__ import annotations
@@ -65,6 +69,31 @@ def _score_stats(g: np.ndarray, cand: np.ndarray, chosen: int) -> dict[str, floa
     }
 
 
+def _referee_plan(cfg: dict[str, Any]) -> tuple[set[int] | None, int | None]:
+    """Which greedy steps get a fresh direct referee, and which exact method stands in otherwise.
+
+    `direct.steps: null` (default) runs the fresh factor-and-solve referee at every step.
+    A list runs it only on those steps; the other steps take their exact scores from
+    `direct.fallback`, an exact stateful method in `methods` (e.g. woodbury_direct), whose
+    scores are checked against the fresh referee on every listed step (`ref_check_max_rel`).
+    """
+    d = cfg["direct"]
+    fb_name = d.get("fallback")
+    names = [m["name"] for m in cfg["methods"]]
+    fallback = None
+    if fb_name is not None:
+        kind = cfg["methods"][names.index(fb_name)]["type"] if fb_name in names else None
+        if kind != "woodbury_direct":
+            raise ValueError(f"direct.fallback={fb_name!r} must name a woodbury_direct method")
+        fallback = names.index(fb_name)
+    steps = d.get("steps")
+    if steps is None:
+        return None, fallback
+    if fallback is None:
+        raise ValueError("direct.steps needs direct.fallback for the steps it skips")
+    return {int(s) for s in steps}, fallback
+
+
 def run(cfg: dict[str, Any], run_dir: Path) -> None:
     shard = cfg["output"].get("shard")
     metrics = run_dir / (f"metrics_{shard}.jsonl" if shard else "metrics.jsonl")
@@ -72,6 +101,7 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
     seeds = [int(s) for s in cfg["seeds"]]
     n_steps = int(cfg.get("greedy_steps", 1))
     points = sweep_points(cfg)
+    ref_steps, fallback = _referee_plan(cfg)
     t_start = time.perf_counter()
     for pi, point in enumerate(points):
         for seed in seeds:
@@ -88,18 +118,33 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
                 "nnz": int(prob.A.nnz),
             }  # fmt: skip
             for step in range(n_steps):
-                ref, g = select_direct(prob, cfg["direct"])
                 rec = {**base, "step": step, "n_candidates": int(prob.candidates.size)}
-                block.append(
-                    {**rec, **ref.as_record(), **_score_stats(g, prob.candidates, ref.chosen)}
-                )
+                fresh = ref_steps is None or step in ref_steps
+                ref, g = select_direct(prob, cfg["direct"]) if fresh else (None, None)
+                outs = []
                 for mcfg, select in zip(cfg["methods"], selectors, strict=True):
-                    sel = select(prob, mcfg)
-                    out = sel.as_record()
+                    out = select(prob, mcfg).as_record()
                     if not cfg.get("save_traces", False):
                         out.pop("trace", None)
-                    block.append({**rec, **out, **_score_stats(g, prob.candidates, sel.chosen)})
-                prob = prob.observe(ref.chosen)
+                    outs.append(out)
+                g_fb = None if fallback is None else selectors[fallback].last_scores
+                if fresh:
+                    row = {**rec, **ref.as_record(), "ref_source": "direct"}
+                    if g_fb is not None:  # drift of rank-1-updated exact scores vs a fresh solve
+                        drift = np.max(np.abs(g_fb - g)) / np.max(np.abs(g))
+                        row["ref_check_max_rel"] = float(drift)
+                else:
+                    g = g_fb
+                ref_chosen = int(prob.candidates[np.argmax(g)])
+                if fresh:
+                    block.append({**row, **_score_stats(g, prob.candidates, ref_chosen)})
+                src = "direct" if fresh else cfg["methods"][fallback]["name"]
+                for out in outs:
+                    block.append(
+                        {**rec, **out, "ref_source": src,
+                         **_score_stats(g, prob.candidates, out["chosen"])}
+                    )  # fmt: skip
+                prob = prob.observe(ref_chosen)
             for r in block:  # one block per (point, seed): resume never sees half a point
                 append_jsonl(metrics, r)
             print(

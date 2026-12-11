@@ -1,0 +1,8 @@
+# uv run python main.py --config configs/analysis/geometry_summary.yaml run_dirs=[...] [out_dir=...]
+# Method costs vs one numeric sweep key across run dirs (027 rewired-geometry).
+task: geometry_summary
+run_dirs: ???
+key: graph.rewire_frac
+reference: adaptive_rr
+out_dir: null
+title: null

@@ -14,9 +14,20 @@ from scipy.spatial import cKDTree
 
 
 def grid_graph(
-    side: int, rng: np.random.Generator, weight_low: float, weight_high: float, dim: int = 2
+    side: int,
+    rng: np.random.Generator,
+    weight_low: float,
+    weight_high: float,
+    dim: int = 2,
+    h_power: float = 0.0,
 ) -> tuple[sp.csr_matrix, np.ndarray]:
     """Nearest-neighbour grid on side^dim nodes with i.i.d. uniform edge weights.
+
+    h_power > 0 multiplies every weight by h^-h_power, h = 1/(side-1) the mesh width
+    (h_power = 2: the h^-2 scaling of a finite-difference Laplacian on the unit cube, so the
+    prior's correlation length stays fixed in physical units as the grid is refined and
+    kappa(L + tau I) grows like h^-2). Weights are drawn before scaling, so for a given seed
+    the graph differs from h_power = 0 only by that constant factor.
 
     dim=2 is the 5-point stencil, dim=3 the 7-point stencil (nested-dissection fill grows
     like n^{4/3} there instead of n log n). For dim=2 the edge order is right-then-down as
@@ -34,10 +45,86 @@ def grid_graph(
         cols.append(idx[tuple(hi)].ravel())
     r_all, c_all = np.concatenate(rows), np.concatenate(cols)
     w = rng.uniform(weight_low, weight_high, size=r_all.size)
+    if h_power:
+        w = w * float(max(side - 1, 1)) ** h_power
     W = sp.coo_matrix((w, (r_all, c_all)), shape=(n, n))
     W = (W + W.T).tocsr()
     coords = np.stack(np.unravel_index(np.arange(n), (side,) * dim)[::-1], axis=1)  # (n, dim)
     return W, coords / max(side - 1, 1)  # x = last axis, as before
+
+
+def periodic_grid_edges(side: int, dim: int) -> tuple[np.ndarray, np.ndarray]:
+    """Edge list (u, v) of the side^dim torus: every node has degree 2*dim. Needs side >= 3."""
+    if side < 3:
+        raise ValueError("periodic grid needs side >= 3 (otherwise wrap edges duplicate)")
+    idx = np.arange(side**dim).reshape((side,) * dim)
+    us, vs = [], []
+    for ax in reversed(range(dim)):  # same axis order as grid_graph
+        us.append(idx.ravel())
+        vs.append(np.roll(idx, -1, axis=ax).ravel())  # neighbour +1 along ax, wrapping
+    return np.concatenate(us), np.concatenate(vs)
+
+
+def double_edge_swaps(
+    u: np.ndarray, v: np.ndarray, n_swaps: int, rng: np.random.Generator, max_tries: int
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Degree-preserving rewiring: (a,b),(c,d) -> (a,d),(c,b), rejecting loops/multi-edges.
+
+    Edge k keeps its slot (so a weight indexed by k travels with it). Returns the new edge
+    arrays and the number of accepted swaps (< n_swaps only if max_tries ran out).
+    """
+    u, v = u.copy(), v.copy()
+    n_edges = u.size
+    present = {(min(a, b), max(a, b)) for a, b in zip(u.tolist(), v.tolist(), strict=True)}
+    done = tries = 0
+    while done < n_swaps and tries < max_tries:
+        tries += 1
+        e1, e2 = rng.integers(n_edges, size=2)
+        if e1 == e2:
+            continue
+        a, b = int(u[e1]), int(v[e1])
+        c, d = (int(u[e2]), int(v[e2])) if rng.random() < 0.5 else (int(v[e2]), int(u[e2]))
+        if len({a, b, c, d}) < 4:
+            continue  # a shared endpoint would create a loop or keep a multi-edge
+        new1, new2 = (min(a, d), max(a, d)), (min(c, b), max(c, b))
+        if new1 in present or new2 in present:
+            continue
+        present -= {(min(a, b), max(a, b)), (min(c, d), max(c, d))}
+        present |= {new1, new2}
+        u[e1], v[e1], u[e2], v[e2] = a, d, c, b
+        done += 1
+    return u, v, done
+
+
+def rewired_grid_graph(
+    side: int,
+    rng: np.random.Generator,
+    weight_low: float,
+    weight_high: float,
+    dim: int = 3,
+    rewire_frac: float = 0.0,
+) -> tuple[sp.csr_matrix, np.ndarray]:
+    """Periodic grid (torus) with round(rewire_frac * #edges) degree-preserving edge swaps.
+
+    Every node keeps degree 2*dim and the edge-weight multiset is unchanged (weights travel
+    with their edge slot), so the Gershgorin enclosure of L + tau I barely moves, while the
+    hop geometry goes from lattice-like (ball volume ~ r^dim) to expander-like
+    (~ (2 dim - 1)^r) as rewire_frac grows. Coordinates are the lattice positions, kept only
+    to define target regions; after rewiring they no longer reflect graph distance.
+    Weights are drawn before the swaps, so the q = 0 graph for a seed is the plain torus.
+    """
+    u, v = periodic_grid_edges(side, dim)
+    w = rng.uniform(weight_low, weight_high, size=u.size)
+    n_swaps = int(round(rewire_frac * u.size))
+    if n_swaps:
+        u, v, done = double_edge_swaps(u, v, n_swaps, rng, max_tries=50 * n_swaps)
+        if done < n_swaps:
+            raise RuntimeError(f"only {done}/{n_swaps} edge swaps accepted")
+    n = side**dim
+    W = sp.coo_matrix((w, (u, v)), shape=(n, n))
+    W = (W + W.T).tocsr()
+    coords = np.stack(np.unravel_index(np.arange(n), (side,) * dim)[::-1], axis=1)  # (n, dim)
+    return W, coords / max(side - 1, 1)
 
 
 def knn_graph(
@@ -65,7 +152,21 @@ def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_m
     kind = cfg["kind"]
     if kind == "grid":
         return grid_graph(
-            int(cfg["side"]), rng, cfg["weight_low"], cfg["weight_high"], int(cfg.get("dim", 2))
+            int(cfg["side"]),
+            rng,
+            cfg["weight_low"],
+            cfg["weight_high"],
+            int(cfg.get("dim", 2)),
+            float(cfg.get("h_power", 0.0)),
+        )
+    if kind == "rewired_grid":
+        return rewired_grid_graph(
+            int(cfg["side"]),
+            rng,
+            cfg["weight_low"],
+            cfg["weight_high"],
+            int(cfg.get("dim", 3)),
+            float(cfg.get("rewire_frac", 0.0)),
         )
     if kind == "knn":
         return knn_graph(int(cfg["n"]), rng, int(cfg["k"]), cfg["lengthscale_factor"])

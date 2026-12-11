@@ -1,0 +1,16 @@
+# 031 global-certificate (subtree E/theory, Codex round 12-04d rank 1): certify the whole greedy set
+# against the best k-subset of the pool with the submodular online bound
+#   F(S*) <= min_t [F(S_t) + TopSum_k g(S_t)],  certified: L_k / min_t [V_t + TopSum_k h(S_t)].
+# Hypotheses fixed before the run: resources/docs/agents/031_20261204_global-certificate.md.
+task: global_bound
+seeds: [3407, 3408, 3409, 3410, 3411]
+budgets: [5, 10, 20]
+output: {root: results, idea: global-certificate, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: grid, dim: 3, side: 20, weight_low: 0.5, weight_high: 1.5, h_power: 0.0}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+direct: {name: direct_nd, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+certified: {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+            diag_bound: quadratic, precond: {kind: jacobi}}

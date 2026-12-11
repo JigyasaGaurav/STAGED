@@ -1,0 +1,23 @@
+# 022 refine-scaling: does certified-PCG cost per candidate stay flat as n grows only because
+# our size sweeps keep edge weights fixed (graph family, kappa bounded in n)? Compare with a
+# refinement-inspired family: weights x h^-2 (h = 1/(side-1)), fixed physical correlation length,
+# kappa ~ h^-2. One cold selection per state on 3D grids, sides 12-32.
+# Hypotheses fixed before the run: resources/docs/agents/022_20261204_refine-scaling.md.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 1
+save_traces: false
+output: {root: results, idea: refine-scaling, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: grid, dim: 3, side: 12, weight_low: 0.5, weight_high: 1.5, h_power: 0.0}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 64}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+direct: {name: direct_nd, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: uniform_1e-6, type: uniform_pcg, tol: 1.0e-6, max_iters: 20000, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 20000, precond: {kind: jacobi}}
+sweep:
+  graph.side: [12, 16, 20, 24, 32]

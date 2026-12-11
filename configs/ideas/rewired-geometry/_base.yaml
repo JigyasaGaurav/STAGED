@@ -1,0 +1,34 @@
+# 027 rewired-geometry (queue 56, subtree T): periodic 3D grid (6-regular torus) with a fraction
+# rewire_frac of degree-preserving double-edge swaps. Degrees and the weight multiset stay fixed,
+# so the spectral enclosure of A = L + tau I barely moves, but hop balls grow from ~r^3 to ~5^r.
+# Question: does the best method change with geometry at (almost) equal kappa? Patch solves
+# (024) and fill-reducing direct factors both rely on locality; Jacobi-PCG does not.
+# Hypotheses fixed before the run: resources/docs/agents/027_20261204_rewired-geometry.md.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 1
+save_traces: false
+output: {root: results, idea: rewired-geometry, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: rewired_grid, dim: 3, side: 16, weight_low: 0.5, weight_high: 1.5, rewire_frac: 0.0}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+sweep:
+  graph.rewire_frac: [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+# Referee: graph-only ordering (minimum degree), meaningful for every rewiring level.
+direct: {name: direct_mmd, ordering: MMD_AT_PLUS_A, batch: 256}
+methods:
+  - {name: geometry, type: geometry_stats, radii: [1, 2, 3, 4, 6], distance_sources: 32}
+  # Geometric nested dissection on the lattice coordinates: optimal-ish at q = 0, blind after.
+  - {name: direct_ndgrid, type: direct, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r1, type: patch_adaptive, patch_radius: 1, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r2, type: patch_adaptive, patch_radius: 2, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r3, type: patch_adaptive, patch_radius: 3, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: patch_r4, type: patch_adaptive, patch_radius: 4, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}

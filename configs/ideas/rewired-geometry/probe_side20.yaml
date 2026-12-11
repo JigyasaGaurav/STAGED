@@ -1,0 +1,8 @@
+# Timing probe: the slowest point (fully rewired, side 20, n = 8000), one seed.
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: probe_side20_q1.0}
+problem:
+  graph: {side: 20}
+sweep:
+  graph.rewire_frac: [1.0]

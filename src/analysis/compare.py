@@ -72,10 +72,13 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     a, b, metric = cfg["method_a"], cfg["method_b"], cfg.get("metric", "work_equiv")
     rng = np.random.default_rng(int(cfg.get("seed", 3407)))
     n_boot = int(cfg.get("n_boot", 2000))
+    steps = None if cfg.get("steps") is None else {int(s) for s in cfg["steps"]}
     for rd in run_dirs:
         run_cfg = json.loads((rd / "cfg.json").read_text())
         group_keys = list((run_cfg.get("sweep") or {}).keys())
         records = load_records(rd)
+        if steps is not None:  # e.g. [0]: the cold first step only
+            records = [r for r in records if r["step"] in steps]
         if metric == "flops":  # derived per-step estimate (src/analysis/flops.py)
             records = add_flops(records, float(cfg.get("vec_flops", 11.0)))
         if cfg.get("sum_steps", False):  # compare whole greedy batches, not single steps
@@ -98,6 +101,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
         overall = {"n": len(all_ratios), "geo_mean_ratio": gm, "ci95": [lo, hi]}
         suffix = "" if metric == "work_equiv" else f"_{metric}"  # default name kept for old runs
         suffix += "_batch" if cfg.get("sum_steps", False) else ""
+        suffix += "" if steps is None else "_step" + "-".join(map(str, sorted(steps)))
         name = f"compare_{a}_vs_{b}{suffix}"
         write_json(rd / f"{name}.json", {"a": a, "b": b, "metric": metric, "overall": overall,
                                          "groups": rows})  # fmt: skip

@@ -1,0 +1,10 @@
+# Growth of a per-candidate metric along one numeric sweep key, log-log slopes + PDF
+# (src/analysis/sweep_slopes.py). Outputs sweep_slopes_<metric>.{json,md}, sweep_<metric>.pdf in out_dir.
+# uv run python main.py --config configs/analysis/sweep_slopes.yaml 'run_dirs=[results/...]' key=graph.side
+task: sweep_slopes
+run_dirs: ???
+key: ???
+key_offset: 0.0  # x = key + offset (graph.side with -1 gives 1/h)
+metric: work_per_candidate  # or any numeric record field, e.g. iters_mean, wall_seconds
+methods: []  # empty: every method that has the metric
+out_dir: null

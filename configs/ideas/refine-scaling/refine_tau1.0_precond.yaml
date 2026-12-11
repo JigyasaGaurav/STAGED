@@ -1,0 +1,16 @@
+# Preconditioner ablation for 022: AMG V-cycle (pyamg smoothed aggregation) and SSOR(1.5)
+# instead of Jacobi, same states as refine_tau1.0.yaml (same seeds, pools, weights).
+base: _base.yaml
+output: {exp_name: refine_tau1.0_side12-32_precond}
+problem:
+  graph: {h_power: 2.0}
+  gp: {tau: 1.0}
+methods:
+  - {name: adaptive_amg, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: amg, max_coarse: 10}}
+  - {name: uniform_1e-6_amg, type: uniform_pcg, tol: 1.0e-6, max_iters: 20000,
+     precond: {kind: amg, max_coarse: 10}}
+  - {name: adaptive_ssor1.5, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: ssor, omega: 1.5}}
+  - {name: uniform_1e-6_ssor1.5, type: uniform_pcg, tol: 1.0e-6, max_iters: 20000,
+     precond: {kind: ssor, omega: 1.5}}

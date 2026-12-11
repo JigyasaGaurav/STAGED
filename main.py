@@ -33,8 +33,62 @@ def _compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {"acquire": _acquire, "summarize": _summarize, "compare": _compare}
-ANALYSIS_TASKS = {"summarize", "compare"}  # read existing run dirs; never create one
+def _crossover(cfg, run_dir):
+    from src.analysis.crossover import run
+
+    run(cfg, run_dir)
+
+
+def _sweep_slopes(cfg, run_dir):
+    from src.analysis.sweep_slopes import run
+
+    run(cfg, run_dir)
+
+
+def _geometry_summary(cfg, run_dir):
+    from src.analysis.geometry_summary import run
+
+    run(cfg, run_dir)
+
+
+def _ordering_summary(cfg, run_dir):
+    from src.analysis.ordering_summary import run
+
+    run(cfg, run_dir)
+
+
+def _global_bound(cfg, run_dir):
+    from src.experiments.global_bound import run
+
+    run(cfg, run_dir)
+
+
+def _global_summary(cfg, run_dir):
+    from src.analysis.global_summary import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {
+    "global_summary": _global_summary,
+    "global_bound": _global_bound,
+    "acquire": _acquire,
+    "summarize": _summarize,
+    "compare": _compare,
+    "crossover": _crossover,
+    "sweep_slopes": _sweep_slopes,
+    "geometry_summary": _geometry_summary,
+    "ordering_summary": _ordering_summary,
+}
+ANALYSIS_TASKS = {
+    "global_summary",
+    "summarize",
+    "compare",
+    "crossover",
+    "sweep_slopes",
+    "geometry_summary",
+    "ordering_summary",
+}  # read existing run dirs; never create one
 
 
 def main(argv: list[str] | None = None) -> None:
