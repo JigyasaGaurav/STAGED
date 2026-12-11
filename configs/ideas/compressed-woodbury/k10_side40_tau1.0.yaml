@@ -1,0 +1,8 @@
+# Rerun of 017's report point (retime-3d side40_tau1.0: 10 steps, pool 256) with the
+# compressed Woodbury baseline next to the full one.
+base: _base.yaml
+output: {exp_name: side40_tau1.0_p256_k10}
+greedy_steps: 10
+problem:
+  graph: {side: 40}
+  gp: {tau: 1.0}

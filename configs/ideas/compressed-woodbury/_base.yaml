@@ -1,0 +1,14 @@
+# 032 compressed-woodbury: Woodbury ND baseline with an O(m^2) state (target Gram + candidate
+# rows) vs the full O(n m) column block, over 32 greedy steps. No fresh referee: woodbury_nd's
+# exact scores referee every step (both Woodbury variants and rec_rr are exact/certified).
+# Hypotheses fixed before run: resources/docs/agents/032_20261204_compressed-woodbury.md.
+base: ../retime-3d/side64_tau1.0.yaml
+output: {idea: compressed-woodbury, exp_name: CHANGE_ME}
+greedy_steps: 32
+direct: {steps: [], fallback: woodbury_nd}
+methods:
+  - {name: rec_rr, type: recycled_adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+  - {name: woodbury_cmp, type: woodbury_compressed, ordering: ND_GRID, nd_leaf: 2, batch: 256}

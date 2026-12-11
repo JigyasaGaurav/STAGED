@@ -18,6 +18,7 @@ Methods (one instance per (sweep point, seed); call once per greedy step, in ord
 - recycled_adaptive: certified elimination warm-started from recycled iterates.
 - recycled_uniform:  uniform-tolerance PCG warm-started the same way (heuristic baseline).
 - woodbury_direct:   one sparse LU at the first step, exact Sherman-Morrison updates after.
+- woodbury_compressed: same, but keeps only the (m, m) target Gram and candidate rows.
 """
 
 from __future__ import annotations
@@ -186,45 +187,103 @@ class RecycledUniform:
         )  # fmt: skip
 
 
+def _next_step_column(old: GraphGPProblem | None, prob: GraphGPProblem) -> tuple[int, int] | None:
+    """(jb, b) if prob is old after observing old.candidates[jb] = b, else None (refactor)."""
+    if (
+        old is None
+        or prob.observed.size != old.observed.size + 1
+        or not np.array_equal(prob.observed[:-1], old.observed)
+    ):
+        return None
+    b = int(prob.observed[-1])
+    hit = np.flatnonzero(old.candidates == b)
+    if hit.size != 1 or not np.array_equal(old.candidates[old.candidates != b], prob.candidates):
+        return None
+    return int(hit[0]), b
+
+
+def sm_gram_update(
+    G: np.ndarray, Sc: np.ndarray, jb: int, sigma2: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sherman-Morrison on the compressed Woodbury state, dropping column jb.
+
+    G = S_T^T S_T (m, m) and Sc = S[cand, :] (m, m) for S = A^{-1}[:, cand].
+    With S' = S[:, keep] - x_b gamma^T, gamma = Sc[jb, keep] / (sigma2 + Sc[jb, jb]):
+        Sc' = Sc[keep, keep] - Sc[keep, jb] gamma^T
+        G'  = G[keep, keep] - g gamma^T - gamma g^T + G[jb, jb] gamma gamma^T,  g = G[keep, jb].
+    (m, m) -> (m-1, m-1) each, O(m^2) flops; exact in exact arithmetic.
+    """
+    keep = np.arange(G.shape[0]) != jb
+    gamma = Sc[jb, keep] / (sigma2 + Sc[jb, jb])  # (m-1,)
+    Scn = Sc[np.ix_(keep, keep)] - np.outer(Sc[keep, jb], gamma)  # (m-1, m-1)
+    g = G[keep, jb]  # (m-1,)
+    Gn = (G[np.ix_(keep, keep)] - np.outer(g, gamma) - np.outer(gamma, g)
+          + G[jb, jb] * np.outer(gamma, gamma))  # fmt: skip
+    return Gn, Scn
+
+
 class WoodburyDirect:
     """Factor once at the first step; afterwards update the exact columns by
     Sherman-Morrison (O(n m) per step, no refactorization). Strong direct baseline."""
 
+    compressed = False
+
     def __init__(self) -> None:
         self.prev: GraphGPProblem | None = None
-        self.S: np.ndarray | None = None
+        self.S: np.ndarray | None = None  # (n, m) columns (full variant)
+        self.G: np.ndarray | None = None  # (m, m) target Gram (compressed variant)
+        self.Sc: np.ndarray | None = None  # (m, m) candidate rows (compressed variant)
         self.factor_nnz = 0
         self.last_scores: np.ndarray | None = None
 
+    def _setup(self, S: np.ndarray, prob: GraphGPProblem) -> float:
+        """Store the state built from fresh columns S (n, m); return its extra flops."""
+        if not self.compressed:
+            self.S = S
+            return 0.0
+        ST = S[prob.targets, :]  # (t, m)
+        self.G = ST.T @ ST  # (m, m)
+        self.Sc = S[prob.candidates, :]  # (m, m)
+        return 2.0 * ST.shape[0] * S.shape[1] ** 2
+
+    def _update(self, jb: int, b: int, sigma2: float) -> float:
+        """Rank-1 update of the state; return its flops."""
+        if not self.compressed:
+            self.S, _ = sm_recycle(self.S, None, jb, b, sigma2)
+            return 2.0 * self.S.size  # one outer product, ~2 n m flops
+        self.G, self.Sc = sm_gram_update(self.G, self.Sc, jb, sigma2)
+        return 8.0 * self.G.size  # three outer products on G, one on Sc
+
+    def _scores(self, prob: GraphGPProblem) -> np.ndarray:
+        if not self.compressed:
+            return exact_scores(self.S, prob.candidates, prob.targets, prob.sigma2)
+        return np.diag(self.G) / (prob.sigma2 + np.diag(self.Sc))  # (m,)
+
+    def _state_bytes(self) -> int:
+        arrs = (self.G, self.Sc) if self.compressed else (self.S,)
+        return int(sum(a.nbytes for a in arrs))
+
     def __call__(self, prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
         t0 = time.perf_counter()
-        factor_seconds, refactored, count_seconds = 0.0, True, 0.0
-        old = self.prev
-        if (
-            old is not None
-            and prob.observed.size == old.observed.size + 1
-            and np.array_equal(prob.observed[:-1], old.observed)
-        ):
-            b = int(prob.observed[-1])
-            hit = np.flatnonzero(old.candidates == b)
-            if hit.size == 1 and np.array_equal(old.candidates[old.candidates != b],
-                                                prob.candidates):  # fmt: skip
-                self.S, _ = sm_recycle(self.S, None, int(hit[0]), b, prob.sigma2)
-                refactored = False
-                # Rank-1 update of the (n, m) column block: one outer product, ~2 n m flops.
-                step_flops, factor_flops = 2.0 * self.S.size, 0.0
-        if refactored:
+        factor_seconds, count_seconds, S, peak_extra = 0.0, 0.0, None, 0
+        nxt = _next_step_column(self.prev, prob)
+        refactored = nxt is None
+        if not refactored:
+            factor_flops = 0.0
+            step_flops = self._update(*nxt, prob.sigma2)
+        else:
             fac = factorize(prob.A, cfg["ordering"], prob.coords, int(cfg.get("nd_leaf", 2)))
-            self.S = fac.solve_columns(prob.n, prob.candidates, int(cfg["batch"]))  # (n, m)
+            S = fac.solve_columns(prob.n, prob.candidates, int(cfg["batch"]))  # (n, m)
             self.factor_nnz, factor_seconds = fac.factor_nnz, fac.setup_seconds
             # Cholesky-model flops (012): factor once + one dense-RHS solve per candidate. The
             # dense-RHS count over-states unit-vector solves; factor_flops alone is a lower bound.
             m = prob.candidates.size
             factor_flops = fac.chol_factor_flops
-            step_flops = factor_flops + fac.chol_solve_flops_per_rhs * m
+            step_flops = factor_flops + fac.chol_solve_flops_per_rhs * m + self._setup(S, prob)
             count_seconds = fac.count_seconds
+            peak_extra = S.nbytes if self.compressed else 0  # S lives only during setup
         self.prev = prob
-        g = exact_scores(self.S, prob.candidates, prob.targets, prob.sigma2)
+        g = self._scores(prob)
         self.last_scores = g  # exact scores over prob.candidates; lets acquire use it as referee
         return Selection(
             method=cfg["name"],
@@ -232,15 +291,23 @@ class WoodburyDirect:
             status="exact",
             wall_seconds=time.perf_counter() - t0 - count_seconds,  # minus flop bookkeeping
             work={"matvecs": 0, "check_matvecs": 0, "precond_applies": 0, "work_equiv": 0.0},
-            peak_state_bytes=self.factor_nnz * 12 + self.S.nbytes,
+            peak_state_bytes=self.factor_nnz * 12 + self._state_bytes() + peak_extra,
             extra={"factor_nnz": self.factor_nnz, "refactored": refactored,
                    "factor_seconds": factor_seconds,
                    "chol_flops": step_flops, "chol_factor_flops": factor_flops},
         )  # fmt: skip
 
 
+class WoodburyCompressed(WoodburyDirect):
+    """Woodbury with an O(m^2) state: the target Gram G = S_T^T S_T and candidate rows
+    S[cand, :] are all the scores need, so each greedy step costs O(m^2), not O(n m)."""
+
+    compressed = True
+
+
 STATEFUL = {
     "recycled_adaptive": RecycledAdaptive,
     "recycled_uniform": RecycledUniform,
     "woodbury_direct": WoodburyDirect,
+    "woodbury_compressed": WoodburyCompressed,
 }
