@@ -2,6 +2,8 @@
 
 - work_vs_error.pdf: one panel per sweep point; mean matvecs (x) vs mean relative regret (y)
   for the uniform-tolerance and fixed-budget families, with adaptive methods as markers.
+- work_by_step.pdf: multi-step runs only; mean work per greedy step (over seeds), one line per
+  iterative method, one panel per sweep point (shows the cost of cold vs recycled steps).
 - interval_trace.pdf: leading lower/upper bounds and surviving candidates vs matvecs
   (needs a run with save_traces: true and an adaptive method with trace: true).
 """
@@ -79,6 +81,41 @@ def work_vs_error(records: list[dict[str, Any]], cfg: dict[str, Any], out: Path)
     fig.suptitle(f"Work vs decision error (mean over seeds; regret 0 drawn at {REGRET_FLOOR:g})")
     fig.tight_layout()
     fig.savefig(out / "work_vs_error.pdf")
+    plt.close(fig)
+    return True
+
+
+def work_by_step(records: list[dict[str, Any]], cfg: dict[str, Any], out: Path) -> bool:
+    if max(r["step"] for r in records) == 0:
+        return False
+    sweep_keys = list((cfg.get("sweep") or {}).keys())
+    methods = [m["name"] for m in cfg["methods"] if m["type"] not in ("direct", "woodbury_direct")]
+    # label -> method -> step -> [work over seeds]
+    acc: dict[str, dict[str, dict[int, list[float]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(list))
+    )
+    for r in records:
+        if r["method"] in methods:
+            acc[_point_label(r, sweep_keys)][r["method"]][r["step"]].append(r["work_equiv"])
+    labels = list(acc)
+    ncol = min(4, len(labels))
+    nrow = math.ceil(len(labels) / ncol)
+    fig, axes = plt.subplots(nrow, ncol, figsize=(4.2 * ncol, 3.4 * nrow), squeeze=False)
+    for ax, lab in zip(axes.ravel(), labels, strict=False):
+        for m in methods:
+            steps = sorted(acc[lab][m])
+            ls = "-" if m.startswith("rec_") else "--"
+            ax.plot(steps, [np.mean(acc[lab][m][s]) for s in steps], ls=ls, marker=".", label=m)
+        ax.set_yscale("log")
+        ax.set_title(lab or "all", fontsize=9)
+        ax.set_xlabel("greedy step")
+        ax.set_ylabel("work (sparse-matvec equivalents)")
+    for ax in axes.ravel()[len(labels) :]:
+        ax.axis("off")
+    axes.ravel()[0].legend(fontsize=6)
+    fig.suptitle("Work per greedy step (mean over seeds)")
+    fig.tight_layout()
+    fig.savefig(out / "work_by_step.pdf")
     plt.close(fig)
     return True
 

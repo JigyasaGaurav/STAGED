@@ -1,0 +1,35 @@
+# 020 fp-certificate: rounding-aware certificate (fp_safe) vs the real-arithmetic one on the
+# 016/017 problems (3D grids, pool 256, exact ND winner observed each step, same path for all).
+# Questions: does fp_safe ever change a pick or status, how much work does it add, and how big
+# is the rounding term eta next to the computed residual at stop. Hypotheses fixed before the
+# run: resources/docs/agents/020_20261204_fp-certificate.md.
+base: ../recycled-greedy-v2/_base.yaml
+output: {idea: fp-certificate, exp_name: CHANGE_ME}
+greedy_steps: 5
+problem:
+  graph: {kind: grid, dim: 3, side: 32, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all}
+direct: {name: direct_nd, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: adaptive_rr_fp, type: adaptive, fp_safe: true, fp_eta: cheap, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: adaptive_rr_fpx, type: adaptive, fp_safe: true, fp_eta: exact, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  # strict rule (eps = 0): the only setting where rounding could decide a near tie
+  - {name: adaptive_rr_strict, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 0.0, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: adaptive_rr_strict_fp, type: adaptive, fp_safe: true, fp_eta: cheap, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 0.0, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: adaptive_rr_mixed_fp, type: adaptive, precision: mixed, drift_tol: 0.1,
+     max_restarts: 20, fp_safe: true, fp_eta: cheap, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: rec_rr, type: recycled_adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_rr_fp, type: recycled_adaptive, fp_safe: true, fp_eta: cheap, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute,
+     winner_tol: 1.0e-8, precond: {kind: jacobi}}

@@ -1,0 +1,44 @@
+# Recycled greedy (idea 009): Sherman-Morrison-recycled iterates warm-start each greedy step.
+# Every method faces the same states: after each step the exact (LU) winner is observed,
+# so stateful methods recycle along the same path. Problems follow 002/008.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 10
+save_traces: false
+
+output: {root: results, idea: recycled-greedy-v2, exp_name: CHANGE_ME}
+
+problem:
+  graph: {kind: grid, side: 32, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: region, center: [0.3, 0.3], radius: 0.15}
+
+# Exact reference, refactored every step (the referee, not a competitor).
+direct: {name: direct_lu, ordering: MMD_AT_PLUS_A, batch: 256}
+
+methods:
+  # cold: every step starts from zero
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: race_w16, type: adaptive, allocation: race, race_width: 16, warmup_chunks: 1, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}
+  # recycled: warm start from the previous step (winner refined to winner_tol first)
+  - {name: rec_rr, type: recycled_adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_race_w16, type: recycled_adaptive, allocation: race, race_width: 16,
+     warmup_chunks: 1, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8, precond: {kind: jacobi}}
+  # ablations: no winner refinement; closed-form residual (skips one product per column)
+  - {name: rec_rr_nowin, type: recycled_adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 0.0,
+     precond: {kind: jacobi}}
+  - {name: rec_rr_cf, type: recycled_adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: closed_form, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_uniform_1e-2, type: recycled_uniform, tol: 1.0e-2, chunk: 4, max_iters: 5000,
+     winner_tol: 1.0e-8, precond: {kind: jacobi}}
+  # direct baseline: one LU at step 0, exact Sherman-Morrison updates after (wall only)
+  - {name: woodbury_lu, type: woodbury_direct, ordering: MMD_AT_PLUS_A, batch: 256}

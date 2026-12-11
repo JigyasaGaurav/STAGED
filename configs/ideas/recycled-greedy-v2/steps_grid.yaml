@@ -1,0 +1,7 @@
+# 10-step greedy batches on 2D grids (n = 1024, 4096) x tau x targets.
+base: _base.yaml
+output: {exp_name: steps_grid}
+sweep:
+  graph.side: [32, 64]
+  gp.tau: [1.0, 0.2, 0.05]
+  targets.kind: [all, region]

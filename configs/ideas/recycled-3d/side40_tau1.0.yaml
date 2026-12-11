@@ -1,0 +1,7 @@
+# Main run, one point per config so each (point, seed) is one shard: 3D side 40
+# (n = 64000), tau 1.0, 5 seeds, 10 greedy steps.
+base: _base.yaml
+output: {exp_name: side40_tau1.0}
+problem:
+  graph: {side: 40}
+  gp: {tau: 1.0}

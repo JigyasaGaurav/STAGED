@@ -1,0 +1,7 @@
+# Timing probe: largest instance (side 40, n = 64000), slow tau, one seed.
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: timing_side40}
+problem:
+  graph: {side: 40}
+  gp: {tau: 0.1}

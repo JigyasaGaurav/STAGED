@@ -1,0 +1,7 @@
+# Sanity: small 3D grid (side 10, n = 1000), 1 seed. Expect every certified pick = direct pick
+# and woodbury_nd / woodbury_lu_mmd picks identical to the exact reference.
+base: _base.yaml
+seeds: [3407]
+output: {exp_name: sanity_side10}
+problem:
+  graph: {side: 10}

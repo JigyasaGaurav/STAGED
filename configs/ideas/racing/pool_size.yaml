@@ -1,0 +1,8 @@
+# Does racing help more with larger candidate pools? kNN n = 4096, tau 0.2/0.05, all targets.
+base: _base.yaml
+output: {exp_name: pool_size_knn4096}
+problem:
+  graph: {kind: knn, n: 4096, k: 8, lengthscale_factor: 1.0}
+sweep:
+  pool.size: [64, 256, 1024]
+  gp.tau: [0.2, 0.05]

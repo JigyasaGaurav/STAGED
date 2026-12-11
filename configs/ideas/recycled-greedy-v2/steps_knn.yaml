@@ -1,0 +1,9 @@
+# 10-step greedy batches on symmetrized kNN graphs (k = 8, n = 1024, 4096) x tau x targets.
+base: _base.yaml
+output: {exp_name: steps_knn}
+problem:
+  graph: {kind: knn, n: 1024, k: 8, lengthscale_factor: 1.0}
+sweep:
+  graph.n: [1024, 4096]
+  gp.tau: [1.0, 0.2, 0.05]
+  targets.kind: [all, region]

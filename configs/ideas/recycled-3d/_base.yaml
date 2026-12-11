@@ -1,0 +1,26 @@
+# 013 recycled-3d: 009's recycled certified selector on 3D 7-point grids (n = 32k, 64k), where
+# 007/012 showed factoring A gets expensive. Exact reference and Woodbury baselines use the fair
+# direct solver from 012 (geometric nested dissection, Cholesky flop model).
+# Hypotheses fixed before the run: resources/docs/agents/013_20261203_recycled-3d.md.
+base: ../recycled-greedy-v2/_base.yaml
+output: {idea: recycled-3d, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: grid, dim: 3, side: 32, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all}
+direct: {name: direct_nd, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: rec_rr, type: recycled_adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_race_w16, type: recycled_adaptive, allocation: race, race_width: 16,
+     warmup_chunks: 1, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8, precond: {kind: jacobi}}
+  - {name: rec_uniform_1e-2, type: recycled_uniform, tol: 1.0e-2, chunk: 4, max_iters: 5000,
+     winner_tol: 1.0e-8, precond: {kind: jacobi}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+  - {name: woodbury_lu_mmd, type: woodbury_direct, ordering: MMD_AT_PLUS_A, batch: 256}

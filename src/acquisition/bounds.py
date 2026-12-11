@@ -64,3 +64,125 @@ def score_intervals(
     lo = np.maximum(0.0, u - d) ** 2 / (sigma2 + d_hi)
     hi = (u + d) ** 2 / (sigma2 + d_lo)
     return lo, hi
+
+
+# ---------------------------------------------------------------------------
+# Rounding-aware ("fp-safe") certificate.
+#
+# Standard model fl(a op b) = (a op b)(1 + delta), |delta| <= u = 2^-53, gamma_k = k u / (1 - k u)
+# (Higham, Accuracy and Stability of Numerical Algorithms, ch. 3). The certificate is for
+# the STORED matrix A (what the code factorizes / multiplies), not the real-number model;
+# the model-vs-stored gap is a weight perturbation of relative size ~u (see 018).
+#
+#  (R) computed residual r^ = fl(e - fl(A x)) with k = max nonzeros per row:
+#      |r^ - (e - A x)| <= eta = gamma_{k+1} (|e| + |A| |x|)            (componentwise)
+#      so ||r|| <= ||r^|| + ||eta||.
+#  (G) Gershgorin on the stored A (nonpositive off-diagonals, diagonally dominant):
+#      lambda_min(A) >= min_i (A_ii - sum_{j != i} |A_ij|); the computed row value is off by
+#      at most gamma_k sum_j |A_ij|, which we subtract. This replaces the exact-model floor tau.
+#  (Q) q = 2 x_i - x^T A x = x_i + x^T r (true r): |q - fl(x_i + x^T r^)| <=
+#      |x|^T eta + gamma_{n+1} (|x_i| + |x|^T |r^|).
+# Every derived quantity is then pushed outward by a gamma_c factor covering the few
+# remaining flops (norms: gamma_{n+1}; the closing ratio: gamma_8).
+# ---------------------------------------------------------------------------
+
+UNIT_ROUNDOFF = 2.0**-53
+
+
+def gamma(k: int | float) -> float:
+    """gamma_k = k u / (1 - k u) in double precision."""
+    ku = float(k) * UNIT_ROUNDOFF
+    if ku >= 1.0:
+        raise ValueError("gamma_k undefined: k u >= 1")
+    return ku / (1.0 - ku)
+
+
+def abs_row_stats(A) -> tuple[np.ndarray, int]:
+    """Row sums of |A| (n,) and the max nonzeros per row."""
+    absA = abs(A)
+    rowabs = np.asarray(absA.sum(axis=1)).ravel()  # (n,)
+    k = int(np.diff(A.indptr).max()) if A.nnz else 1
+    return rowabs, k
+
+
+def gershgorin_floor(A) -> float:
+    """Certified lower bound on lambda_min of the stored symmetric csr matrix A (rule G)."""
+    rowabs, k = abs_row_stats(A)
+    diag = A.diagonal()  # (n,)
+    c_hat = 2.0 * diag - rowabs  # A_ii - sum_{j != i} |A_ij| (diag > 0 assumed)
+    # rowabs carries error <= gamma_k rowabs; 2 diag - rowabs adds one more rounding.
+    lam = float(np.min(c_hat - gamma(k + 2) * (rowabs + 2.0 * diag)))
+    if not np.all(diag > 0) or lam <= 0.0:
+        raise ValueError(f"Gershgorin floor not positive ({lam:.3e}); no fp-safe certificate")
+    return lam
+
+
+def residual_error_norm(
+    A,
+    X: np.ndarray,
+    cand: np.ndarray,
+    mode: str = "cheap",
+    stats: tuple[np.ndarray, int] | None = None,
+) -> np.ndarray:
+    """Upper bound on ||eta_j||_2 (m,) for rule (R), right-hand sides e_{cand_j}.
+
+    mode="exact" forms |A| |X| (one extra sparse product per column).
+    mode="cheap" uses (|A||x|)_i <= rowabs_i * ||x||_inf, which gives the closed form
+    ||eta_j||^2 = g^2 (||x_j||_inf^2 ||rowabs||^2 + 2 ||x_j||_inf rowabs_{c_j} + 1):
+    no extra product and no (n, m) temporary.
+    """
+    rowabs, k = stats if stats is not None else abs_row_stats(A)
+    n, m = X.shape
+    g = gamma(k + 1) * (1.0 + gamma(k + 3))  # (1 + gamma_{k+3}): rounding in forming eta
+    if mode == "exact":
+        B = abs(A) @ np.abs(X)  # (n, m) = |A||X|
+        B[cand, np.arange(m)] += 1.0  # + |e_j|
+        return g * np.linalg.norm(B, axis=0) * (1.0 + gamma(n + 2))
+    if mode == "cheap":
+        xinf = np.abs(X).max(axis=0)  # (m,)
+        ra2 = float(rowabs @ rowabs)
+        nrm = np.sqrt(xinf**2 * ra2 + 2.0 * xinf * rowabs[cand] + 1.0)  # (m,)
+        return g * nrm * (1.0 + gamma(n + 8))  # n + 8: the dot product and the few flops above
+    raise ValueError(f"unknown fp_eta mode {mode!r}")
+
+
+def score_intervals_fp(
+    X: np.ndarray,
+    Rres: np.ndarray,
+    eta_norm: np.ndarray,
+    cand: np.ndarray,
+    targets: np.ndarray,
+    A_diag: np.ndarray,
+    sigma2: float,
+    lam: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Rounding-aware version of `score_intervals` (quadratic diag bound).
+
+    X (n, m) iterates, Rres (n, m) computed residuals r^, eta_norm (m,) from
+    `residual_error_norm`, lam from `gershgorin_floor`. Returns (lo, hi, ||r^||), each (m,);
+    [lo, hi] contains the exact score of the stored matrix whenever the standard model holds.
+    The two error dot products of rule (Q) are bounded by Cauchy-Schwarz,
+    |x|^T eta <= ||x|| ||eta|| and |x|^T |r^| <= ||x|| ||r^||, to avoid (n, m) temporaries.
+    """
+    n, m = X.shape
+    cols = np.arange(m)
+    g_n = gamma(n + 1)
+    rhat = np.linalg.norm(Rres, axis=0)  # (m,)
+    xnorm = np.linalg.norm(X, axis=0) * (1.0 + g_n)  # (m,), rounded up
+    # ||r|| <= ||r^|| + ||eta||, each norm computed with relative error <= gamma_{n+1}.
+    rup = (rhat * (1.0 + g_n) + eta_norm) * (1.0 + gamma(2))  # (m,)
+    d = rup / lam * (1.0 + gamma(2))
+    g_t = gamma(targets.size + 1)
+    u_hat = np.linalg.norm(X[targets, :], axis=0)  # (m,)
+    u_lo, u_hi = u_hat * (1.0 - g_t), u_hat * (1.0 + g_t)
+    x_ii = X[cand, cols]
+    q_hat = x_ii + np.einsum("ij,ij->j", X, Rres)  # (m,) = x_i + x^T r^
+    dot_err = g_n * (np.abs(x_ii) + xnorm * rhat * (1.0 + g_n))  # (m,)
+    dq = (xnorm * eta_norm + dot_err) * (1.0 + gamma(4))  # (m,)
+    floor = (1.0 / A_diag[cand]) * (1.0 - gamma(1))  # 1/A_ii rounded down
+    d_lo = np.maximum(floor, (q_hat - dq) * (1.0 - gamma(1)))
+    d_hi = (q_hat + dq + rup**2 / lam) * (1.0 + gamma(4))
+    g_c = gamma(8)  # remaining flops in the closing ratio
+    lo = np.maximum(0.0, u_lo - d) ** 2 / (sigma2 + d_hi) * (1.0 - g_c)
+    hi = (u_hi + d) ** 2 / (sigma2 + d_lo) * (1.0 + g_c)
+    return lo, hi, rhat

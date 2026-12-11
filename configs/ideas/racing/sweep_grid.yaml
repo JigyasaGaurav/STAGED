@@ -1,0 +1,7 @@
+# Racing vs round-robin on the 002 grid sweep: n = 256, 1024, 4096 x tau x targets.
+base: _base.yaml
+output: {exp_name: sweep_grid}
+sweep:
+  graph.side: [16, 32, 64]
+  gp.tau: [1.0, 0.2, 0.05]
+  targets.kind: [all, region]

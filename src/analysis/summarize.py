@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from src.analysis.plots import interval_trace, work_vs_error
+from src.analysis.plots import interval_trace, work_by_step, work_vs_error
 from src.utils.io import write_json
 
 NUMERIC = [
@@ -23,7 +23,9 @@ NUMERIC = [
     "regret",
     "rel_regret",
     "true_rel_gap",
+    "fp_lam",  # fp-safe certificate: Gershgorin floor of the stored matrix
 ]
+MAXED = ["fp_max_eta_over_r"]  # worst case over runs: rounding term / computed residual
 
 
 def load_records(run_dir: Path) -> list[dict[str, Any]]:
@@ -48,6 +50,10 @@ def aggregate(records: list[dict[str, Any]], sweep_keys: list[str]) -> list[dict
             v = np.array([r[k] for r in rs if r.get(k) is not None], dtype=float)
             if v.size:
                 row[f"{k}_mean"], row[f"{k}_std"] = float(v.mean()), float(v.std(ddof=0))
+        for k in MAXED:
+            v = [r[k] for r in rs if r.get(k) is not None]
+            if v:
+                row[f"{k}_max"] = float(max(v))
         row["best_rate"] = float(np.mean([r["is_best"] for r in rs]))
         row["status"] = dict(Counter(r["status"] for r in rs))
         rows.append(row)
@@ -93,6 +99,7 @@ def run(cfg: dict[str, Any], run_dir: Path | None) -> None:
     if cfg.get("plots", True):
         work_vs_error(records, run_cfg, run_dir)
         interval_trace(records, run_cfg, run_dir)
+        work_by_step(records, run_cfg, run_dir)
     write_json(run_dir / "summary.json", rows)
     (run_dir / "summary.md").write_text(to_markdown(rows, sweep_keys))
     print((run_dir / "summary.md").read_text())

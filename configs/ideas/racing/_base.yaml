@@ -1,0 +1,31 @@
+# Racing (LUCB-style) allocation vs round-robin for the certified adaptive selector.
+# Same problems as configs/ideas/certified-pcg (002); only the adaptive allocation changes.
+task: acquire
+seeds: [3407, 3408, 3409, 3410, 3411]
+greedy_steps: 1
+save_traces: false
+
+output: {root: results, idea: racing, exp_name: CHANGE_ME}
+
+problem:
+  graph: {kind: grid, side: 16, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+
+direct: {name: direct_lu, ordering: MMD_AT_PLUS_A, batch: 256}
+
+methods:
+  - {name: adaptive_rr, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: race_w1, type: adaptive, allocation: race, race_width: 1, warmup_chunks: 1, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: race_w4, type: adaptive, allocation: race, race_width: 4, warmup_chunks: 1, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: race_w16, type: adaptive, allocation: race, race_width: 16, warmup_chunks: 1, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: race_w64, type: adaptive, allocation: race, race_width: 64, warmup_chunks: 1, chunk: 4,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: race_w16_c1, type: adaptive, allocation: race, race_width: 16, warmup_chunks: 4, chunk: 1,
+     max_iters: 5000, eps_abs: 0.0, eps_rel: 1.0e-9, diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}

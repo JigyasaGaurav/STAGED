@@ -1,0 +1,11 @@
+# Paired work ratios between two methods on identical instances, per sweep group.
+# uv run python main.py --config configs/analysis/compare.yaml 'run_dirs=[results/...]' method_a=X method_b=Y
+task: compare
+run_dirs: ???
+method_a: ???
+method_b: ???
+metric: work_equiv  # or wall_seconds, or flops (derived, src/analysis/flops.py)
+vec_flops: 11.0  # flops model: vector work per PCG column iteration, in units of n
+n_boot: 2000
+seed: 3407
+sum_steps: false  # true: sum the metric over greedy steps per (point, seed) before pairing
