@@ -1,0 +1,29 @@
+# 042 metis-nd (queue 85, subtree D): METIS multilevel nested dissection (pymetis) as the real
+# graph-ND reference for the direct baseline on the open 3D grids of the cost table (n = 32k-262k).
+# Referee/reference MMD_AT_PLUS_A; ND_GRID (geometric ND, leaf 2) is the cost table's ordering;
+# spectral ND (035, LOBPCG) logs its separator nodes per recursion depth.
+# Fill depends only on the sparsity pattern (identical across seeds); seeds vary the weights and
+# repeat the timings. METIS seeds 0-2 show METIS's own randomness; nseps 3 = best of 3 separators.
+task: acquire
+seeds: [3407, 3408, 3409]
+greedy_steps: 1
+save_traces: false
+output: {root: results, idea: metis-nd, exp_name: CHANGE_ME}
+problem:
+  graph: {kind: grid, dim: 3, side: 32, weight_low: 0.5, weight_high: 1.5}
+  gp: {tau: 1.0, sigma2: 0.5, n_observed: 10}
+  pool: {kind: random, size: 256}
+  targets: {kind: all, center: [0.3, 0.3], radius: 0.15}
+direct: {name: direct_mmd, ordering: MMD_AT_PLUS_A, batch: 256}
+methods:
+  - {name: direct_ndgrid, type: direct, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: metis_s0, type: direct, ordering: ND_METIS, batch: 256,
+     nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}}
+  - {name: metis_s1, type: direct, ordering: ND_METIS, batch: 256,
+     nd_metis: {seed: 1, nseps: 1, niter: 10, ccorder: false}}
+  - {name: metis_s2, type: direct, ordering: ND_METIS, batch: 256,
+     nd_metis: {seed: 2, nseps: 1, niter: 10, ccorder: false}}
+  - {name: metis_ns3, type: direct, ordering: ND_METIS, batch: 256,
+     nd_metis: {seed: 0, nseps: 3, niter: 10, ccorder: false}}
+  - {name: spec_lobpcg, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 8,
+     nd_spectral: {dense_max: 300, n_candidates: 1, eig_solver: lobpcg_amg}}

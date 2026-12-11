@@ -127,25 +127,158 @@ def rewired_grid_graph(
     return W, coords / max(side - 1, 1)
 
 
+def long_edges(
+    coords: np.ndarray,
+    n_edges: int,
+    min_dist: float,
+    rng: np.random.Generator,
+    present: set[tuple[int, int]],
+    max_tries: int,
+    max_dist: float = np.inf,
+) -> tuple[np.ndarray, np.ndarray]:
+    """n_edges distinct node pairs, new to `present`, with L1 distance in [min_dist, max_dist].
+
+    Pairs are drawn uniformly at random and rejected if outside the band or already an edge, so
+    the result is uniform over admissible pairs (the distance test draws no random numbers, so
+    max_dist = inf reproduces the unbounded stream). Raises if max_tries runs out.
+    """
+    n = coords.shape[0]
+    us, vs, seen = [], [], set(present)
+    tries = 0
+    while len(us) < n_edges:
+        tries += 1
+        if tries > max_tries:
+            raise RuntimeError(f"only {len(us)}/{n_edges} long edges after {max_tries} tries")
+        a, b = (int(x) for x in rng.integers(n, size=2))
+        key = (min(a, b), max(a, b))
+        if a == b or key in seen:
+            continue
+        dist = np.abs(coords[a] - coords[b]).sum()
+        if dist < min_dist or dist > max_dist:
+            continue
+        seen.add(key)
+        us.append(a)
+        vs.append(b)
+    return np.asarray(us, dtype=np.int64), np.asarray(vs, dtype=np.int64)
+
+
+def grid_long_graph(
+    side: int,
+    rng: np.random.Generator,
+    weight_low: float,
+    weight_high: float,
+    dim: int = 3,
+    long_frac: float = 0.0,
+    min_dist_frac: float = 0.5,
+    max_dist_frac: float = np.inf,
+    max_tries_per_edge: int = 200,
+) -> tuple[sp.csr_matrix, np.ndarray]:
+    """Open grid plus round(long_frac * n) long-range edges (a small-world grid).
+
+    Each extra edge joins two nodes at lattice L1 distance in [min_dist_frac, max_dist_frac] * side
+    (a length band; 051: how fast the fill blow-up fades with link length), with a
+    weight from the same uniform law as the grid edges. L stays a weighted graph Laplacian, so
+    A = L + tau I + D_obs stays an SPD M-matrix with lambda_min >= tau. The grid part is drawn
+    first, so long_frac = 0 gives exactly `grid_graph` for the same seed.
+    """
+    W, coords = grid_graph(side, rng, weight_low, weight_high, dim)
+    n = W.shape[0]
+    n_long = int(round(long_frac * n))
+    if n_long == 0:
+        return W, coords
+    lattice = coords * max(side - 1, 1)  # (n, dim) integer lattice positions
+    U = sp.triu(W, k=1).tocoo()
+    present = set(zip(U.row.tolist(), U.col.tolist(), strict=True))
+    u, v = long_edges(
+        lattice,
+        n_long,
+        min_dist_frac * side,
+        rng,
+        present,
+        max_tries_per_edge * n_long,
+        max_dist_frac * side,
+    )
+    w = rng.uniform(weight_low, weight_high, size=n_long)
+    E = sp.coo_matrix((w, (u, v)), shape=(n, n))
+    return (W + E + E.T).tocsr(), coords
+
+
+def knn_weights(
+    pts: np.ndarray, k: int, lengthscale_factor: float, bandwidth: str = "global"
+) -> sp.csr_matrix:
+    """Symmetrized k-NN adjacency with Gaussian weights on points (n, d) -> (n, n).
+
+    global: w_ij = exp(-|p_i - p_j|^2 / ell^2), ell = factor * median k-NN distance, so
+        weights stay O(1) across sizes and units. Suits roughly uniform densities.
+    local: self-tuning w_ij = exp(-|p_i - p_j|^2 / (factor^2 s_i s_j)), s_i = distance from i
+        to its k-th neighbour (Zelnik-Manor & Perona, NIPS 2004). Needed for clustered real
+        layouts, where a global ell makes remote nodes' weights underflow to 0 (isolated nodes
+        then tie exactly at the prior score).
+    """
+    n = pts.shape[0]
+    dist, nbr = cKDTree(pts).query(pts, k=k + 1)  # (n, k+1); column 0 is the point itself
+    dist, nbr = dist[:, 1:], nbr[:, 1:]  # (n, k)
+    if bandwidth == "global":
+        ell = lengthscale_factor * np.median(dist)
+        w = np.exp(-((dist / ell) ** 2)).ravel()  # same rounding as before the refactor (006)
+    elif bandwidth == "local":
+        s = dist[:, -1]  # (n,) k-th neighbour distance
+        if s.min() <= 0.0:
+            raise ValueError("local bandwidth needs distinct points (raise min_dist_km)")
+        scale2 = lengthscale_factor**2 * s[:, None] * s[nbr]  # (n, k), symmetric in (i, j)
+        w = np.exp(-(dist**2) / scale2).ravel()
+    else:
+        raise ValueError(f"unknown bandwidth: {bandwidth}")
+    rows = np.repeat(np.arange(n), k)
+    W = sp.coo_matrix((w, (rows, nbr.ravel())), shape=(n, n)).tocsr()
+    return W.maximum(W.T).tocsr()  # symmetrize: keep edge if either endpoint lists it
+
+
+def _finish(W: sp.csr_matrix) -> sp.csr_matrix:
+    W.setdiag(0.0)
+    W.eliminate_zeros()
+    return W
+
+
 def knn_graph(
     n: int, rng: np.random.Generator, k: int, lengthscale_factor: float
 ) -> tuple[sp.csr_matrix, np.ndarray]:
-    """Symmetrized k-NN graph on uniform points with Gaussian edge weights.
-
-    Weight w_ij = exp(-|p_i - p_j|^2 / ell^2) with ell = factor * median k-NN distance,
-    so weights stay O(1) across sizes.
-    """
+    """Symmetrized k-NN graph on uniform points in the unit square."""
     pts = rng.uniform(size=(n, 2))  # (n, 2)
-    dist, nbr = cKDTree(pts).query(pts, k=k + 1)  # (n, k+1); column 0 is the point itself
-    dist, nbr = dist[:, 1:], nbr[:, 1:]
-    ell = lengthscale_factor * np.median(dist)
-    w = np.exp(-((dist / ell) ** 2)).ravel()
-    rows = np.repeat(np.arange(n), k)
-    W = sp.coo_matrix((w, (rows, nbr.ravel())), shape=(n, n)).tocsr()
-    W = W.maximum(W.T).tocsr()  # symmetrize: keep edge if either endpoint lists it
-    W.setdiag(0.0)
-    W.eliminate_zeros()
-    return W, pts
+    return _finish(knn_weights(pts, k, lengthscale_factor)), pts
+
+
+def unit_box(pts: np.ndarray) -> np.ndarray:
+    """Shift/scale (n, d) points into [0, 1]^d with the aspect ratio kept."""
+    lo = pts.min(axis=0)
+    return (pts - lo) / (pts.max(axis=0) - lo).max()
+
+
+def stations_knn_graph(cfg: dict[str, Any]) -> tuple[sp.csr_matrix, np.ndarray]:
+    """k-NN graph on real station coordinates (GHCN-Daily list: one US state, or a country/box).
+
+    Deterministic: the seed changes observations, not the graph. Coordinates returned in
+    the unit box (aspect kept) so region targets use the same convention as synthetic graphs.
+    """
+    from src.data.ghcn import load_station_points
+
+    if cfg.get("weight_jitter") is not None:
+        raise ValueError("stations_knn does not support weight_jitter")
+
+    max_nodes = cfg.get("max_nodes")
+    pts = load_station_points(
+        cfg["path"],
+        cfg.get("state"),
+        float(cfg.get("min_dist_km", 0.1)),
+        cfg.get("id_prefix"),
+        cfg.get("box"),
+        cfg.get("projection", "equirect"),
+        None if max_nodes is None else int(max_nodes),
+        int(cfg.get("subsample_seed", 0)),
+    )
+    bw = cfg.get("bandwidth", "global")
+    W = knn_weights(pts, int(cfg["k"]), cfg["lengthscale_factor"], bw)  # km; scale-free
+    return _finish(W), unit_box(pts)
 
 
 def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_matrix, np.ndarray]:
@@ -168,6 +301,20 @@ def build_graph(cfg: dict[str, Any], rng: np.random.Generator) -> tuple[sp.csr_m
             int(cfg.get("dim", 3)),
             float(cfg.get("rewire_frac", 0.0)),
         )
+    if kind == "grid_long":
+        return grid_long_graph(
+            int(cfg["side"]),
+            rng,
+            cfg["weight_low"],
+            cfg["weight_high"],
+            int(cfg.get("dim", 3)),
+            float(cfg.get("long_frac", 0.0)),
+            float(cfg.get("min_dist_frac", 0.5)),
+            float(cfg.get("max_dist_frac", np.inf)),
+            int(cfg.get("max_tries_per_edge", 200)),
+        )
     if kind == "knn":
         return knn_graph(int(cfg["n"]), rng, int(cfg["k"]), cfg["lengthscale_factor"])
+    if kind == "stations_knn":
+        return stations_knn_graph(cfg)
     raise ValueError(f"unknown graph kind: {kind}")

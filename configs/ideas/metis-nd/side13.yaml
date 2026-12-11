@@ -1,0 +1,4 @@
+base: _small.yaml
+output: {exp_name: d3_side13_tau1.0_p256}
+problem:
+  graph: {side: 13}

@@ -1,0 +1,13 @@
+# 051 long-edge-radius (queue 121, subtree D, parent 049): 049 put 5% random long edges at lattice L1 distance
+# >= side/2 and found best direct Cholesky flops x18.5 (2D n 16k) / x84 (n 65k). Real station graphs have
+# medium links, so confine the extra edges to a length band [min_dist_frac, max_dist_frac] * side and ask
+# how fast the fill blow-up fades as the links get shorter. Same direct referee (MMD), METIS and certified
+# PCG (Jacobi, AMG) as 049's large runs; tau 0.1 only (fill does not depend on tau).
+# Hypotheses fixed before the run in agent doc 051.
+base: ../long-edge-fill/_large.yaml
+output: {idea: long-edge-radius, exp_name: CHANGE_ME}
+problem:
+  graph: {dim: 2, side: 128, max_tries_per_edge: 5000}
+sweep:
+  graph.long_frac: [0.0, 0.05]
+  gp.tau: [0.1]

@@ -65,7 +65,9 @@ PRECOND_MATVEC_COST = {"none": 0.0, "jacobi": 0.0, "ssor": 1.0, "amg": 3.0}
 
 def _with_equiv(work: WorkCounter, precond_kind: str) -> dict[str, float]:
     d: dict[str, float] = dict(work.as_dict())
-    d["work_equiv"] = work.matvecs + PRECOND_MATVEC_COST[precond_kind] * work.precond_applies
+    cost = work.precond_cost if work.precond_cost >= 0.0 else PRECOND_MATVEC_COST[precond_kind]
+    d["work_equiv"] = work.matvecs + cost * work.precond_applies
+    d.update(work.precond_info)  # e.g. support: factor nnz/flops/seconds (setup, counted once)
     return d
 
 
@@ -78,7 +80,14 @@ def _unit_rhs(n: int, cand: np.ndarray) -> np.ndarray:
 def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection, np.ndarray]:
     """Exact reference. Also returns the exact score vector over prob.candidates."""
     t0 = time.perf_counter()
-    fac = factorize(prob.A, cfg["ordering"], prob.coords, int(cfg.get("nd_leaf", 2)))
+    fac = factorize(
+        prob.A,
+        cfg["ordering"],
+        prob.coords,
+        int(cfg.get("nd_leaf", 2)),
+        cfg.get("nd_spectral"),  # optional dict: dense_max, n_candidates, eig_solver
+        cfg.get("nd_metis"),  # optional dict: seed, nseps, niter, ccorder
+    )
     S = fac.solve_columns(prob.n, prob.candidates, int(cfg["batch"]))  # (n, m)
     g = exact_scores(S, prob.candidates, prob.targets, prob.sigma2)
     wall = time.perf_counter() - t0 - fac.count_seconds  # flop counting is not solver time
@@ -96,6 +105,7 @@ def select_direct(prob: GraphGPProblem, cfg: dict[str, Any]) -> tuple[Selection,
             "chol_nnz": fac.chol_nnz,
             "chol_factor_flops": fac.chol_factor_flops,
             "solves": int(prob.candidates.size),
+            **({"sep_by_depth": fac.sep_by_depth} if fac.sep_by_depth is not None else {}),
         },
     )
     return sel, g
@@ -117,7 +127,8 @@ def uniform_solve(
     n, cand = prob.n, prob.candidates
     tol, cap = float(cfg["tol"]), int(cfg["max_iters"])
     E = _unit_rhs(n, cand)
-    solver = BlockPCG(prob.A, E, build_preconditioner(cfg["precond"], prob.A), work, X0, R0)
+    M = build_preconditioner(cfg["precond"], prob.A, prob.coords)
+    solver = BlockPCG(prob.A, E, M, work, X0, R0)
     m = cand.size
     R_out = solver.R.copy()  # (n, m)
     # A warm column whose given (true) residual already meets tol needs no iteration.
@@ -161,9 +172,8 @@ def select_fixed_budget(prob: GraphGPProblem, cfg: dict[str, Any]) -> Selection:
     t0 = time.perf_counter()
     cand = prob.candidates
     work = WorkCounter()
-    solver = BlockPCG(
-        prob.A, _unit_rhs(prob.n, cand), build_preconditioner(cfg["precond"], prob.A), work
-    )
+    M = build_preconditioner(cfg["precond"], prob.A, prob.coords)
+    solver = BlockPCG(prob.A, _unit_rhs(prob.n, cand), M, work)
     solver.step(np.arange(cand.size), int(cfg["iters"]))
     g = point_scores(solver.X, cand, prob.targets, prob.sigma2)
     return Selection(
@@ -301,7 +311,7 @@ def eliminate(
     if (X0 is None) != (R0 is None):
         raise ValueError("a warm start needs both X0 and its exact residual R0")
     E = _unit_rhs(n, cand)
-    solver = make_pcg(prob.A, E, cfg, work, X0, R0)
+    solver = make_pcg(prob.A, E, cfg, work, X0, R0, prob.coords)
     A_diag = prob.A.diagonal()
     R_true = E.copy() if R0 is None else R0.copy()  # (n, m) true residual at last check
     lo, hi = np.zeros(m), np.full(m, np.inf)

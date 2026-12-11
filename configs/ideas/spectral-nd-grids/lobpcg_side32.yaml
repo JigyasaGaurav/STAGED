@@ -1,0 +1,4 @@
+base: _base_lobpcg.yaml
+output: {exp_name: lobpcg_d3_side32_tau1.0_p256}
+problem:
+  graph: {side: 32}

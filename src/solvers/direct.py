@@ -28,6 +28,7 @@ class DirectFactor:
     chol_nnz: int = 0
     perm: np.ndarray | None = None  # elimination order if A was permuted before SuperLU
     count_seconds: float = 0.0  # time spent counting flops (copies L, U); callers exclude it
+    sep_by_depth: list[int] | None = None  # ND_SPECTRAL only: total separator nodes per depth
 
     def solve_columns(self, n: int, cols: np.ndarray, batch: int) -> np.ndarray:
         """Return A^{-1}[:, cols] (n, |cols|), solving in batches of unit vectors."""
@@ -36,11 +37,15 @@ class DirectFactor:
             c = cols[s : s + batch]
             E = np.zeros((n, c.size))
             E[c, np.arange(c.size)] = 1.0
-            if self.perm is None:
-                out[:, s : s + c.size] = self.lu.solve(E)  # type: ignore[attr-defined]
-            else:  # (P A P^T)(P x) = P e
-                Y = self.lu.solve(E[self.perm])  # type: ignore[attr-defined]
-                out[self.perm, s : s + c.size] = Y
+            out[:, s : s + c.size] = self.solve(E)
+        return out
+
+    def solve(self, B: np.ndarray) -> np.ndarray:
+        """Return A^{-1} B for a dense (n, k) right-hand side."""
+        if self.perm is None:
+            return self.lu.solve(B)  # type: ignore[attr-defined]
+        out = np.empty_like(B)
+        out[self.perm] = self.lu.solve(B[self.perm])  # (P A P^T)(P x) = P b
         return out
 
 
@@ -81,20 +86,29 @@ def cholesky_flop_counts(L: sp.spmatrix) -> tuple[float, float, int]:
 
 
 def factorize(
-    A: sp.csr_matrix, ordering: str, coords: np.ndarray | None = None, nd_leaf: int = 2
+    A: sp.csr_matrix,
+    ordering: str,
+    coords: np.ndarray | None = None,
+    nd_leaf: int = 2,
+    nd_spectral: dict | None = None,
+    nd_metis: dict | None = None,
 ) -> DirectFactor:
     """Factor A with SuperLU. ordering in {NATURAL, MMD_AT_PLUS_A, COLAMD, MMD_ATA, ND_GRID,
-    ND_TORUS, ND_SPECTRAL}.
+    ND_TORUS, ND_SPECTRAL, ND_METIS}.
+
+    ND_METIS orders by METIS multilevel nested dissection of the graph of A (no coordinates;
+    nd_metis = keyword options of metis_nested_dissection: seed, nseps, niter, ccorder).
 
     For SPD A, symmetric_mode with an A + A^T ordering keeps pivots on the diagonal,
     which is the closest SuperLU gets to a Cholesky-style elimination. ND_GRID (grids only,
     needs coords) permutes A by geometric nested dissection and factors with NATURAL order;
     the ordering time is included in setup_seconds. ND_TORUS is the same with periodic-aware
     separators (two planes per wrapping axis), for torus graphs. ND_SPECTRAL orders by recursive
-    Fiedler bisection of the graph of A (no coordinates; nd_leaf = leaf size).
+    Fiedler bisection of the graph of A (no coordinates; nd_leaf = leaf size; nd_spectral =
+    extra keyword options of spectral_nested_dissection: dense_max, n_candidates, eig_solver).
     """
     t0 = time.perf_counter()
-    perm = None
+    perm, sep_by_depth = None, None
     if ordering in ("ND_GRID", "ND_TORUS"):
         from src.solvers.ordering import grid_nested_dissection, grid_shape_from_coords
 
@@ -105,7 +119,14 @@ def factorize(
     elif ordering == "ND_SPECTRAL":
         from src.solvers.ordering import spectral_nested_dissection
 
-        perm = spectral_nested_dissection(A, nd_leaf)
+        log: list = []
+        perm = spectral_nested_dissection(A, nd_leaf, log=log, **(nd_spectral or {}))
+        sep_by_depth = np.bincount([d for d, _, _ in log], weights=[s for _, _, s in log])
+        sep_by_depth = [int(v) for v in sep_by_depth]
+    elif ordering == "ND_METIS":
+        from src.solvers.ordering import metis_nested_dissection
+
+        perm = metis_nested_dissection(A, **(nd_metis or {}))
     if perm is not None:
         A = A[perm][:, perm]
     lu = splu(
@@ -122,4 +143,6 @@ def factorize(
     nnz = int(L.nnz + U.nnz)
     del L, U
     count = time.perf_counter() - t1
-    return DirectFactor(lu, ordering, nnz, setup, f_flops, s_flops, cf, cs, cn, perm, count)
+    return DirectFactor(
+        lu, ordering, nnz, setup, f_flops, s_flops, cf, cs, cn, perm, count, sep_by_depth
+    )

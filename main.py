@@ -63,8 +63,44 @@ def _global_bound(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _long_edge_summary(cfg, run_dir):
+    from src.analysis.long_edge_summary import run
+
+    run(cfg, run_dir)
+
+
 def _global_summary(cfg, run_dir):
     from src.analysis.global_summary import run
+
+    run(cfg, run_dir)
+
+
+def _method_ratio_summary(cfg, run_dir):
+    from src.analysis.method_ratio_summary import run
+
+    run(cfg, run_dir)
+
+
+def _edge_profile(cfg, run_dir):
+    from src.analysis.edge_profile import run
+
+    run(cfg, run_dir)
+
+
+def _bucket_screen(cfg, run_dir):
+    from src.experiments.bucket_screen import run
+
+    run(cfg, run_dir)
+
+
+def _bucket_greedy(cfg, run_dir):
+    from src.experiments.bucket_greedy import run
+
+    run(cfg, run_dir)
+
+
+def _bucket_screen_summary(cfg, run_dir):
+    from src.analysis.bucket_screen_summary import run
 
     run(cfg, run_dir)
 
@@ -73,21 +109,30 @@ TASKS = {
     "global_summary": _global_summary,
     "global_bound": _global_bound,
     "acquire": _acquire,
+    "bucket_screen": _bucket_screen,
+    "bucket_greedy": _bucket_greedy,
+    "bucket_screen_summary": _bucket_screen_summary,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
     "sweep_slopes": _sweep_slopes,
     "geometry_summary": _geometry_summary,
     "ordering_summary": _ordering_summary,
+    "long_edge_summary": _long_edge_summary,
+    "method_ratio_summary": _method_ratio_summary,
+    "edge_profile": _edge_profile,
 }
 ANALYSIS_TASKS = {
     "global_summary",
+    "bucket_screen_summary",
     "summarize",
     "compare",
     "crossover",
     "sweep_slopes",
     "geometry_summary",
     "ordering_summary",
+    "long_edge_summary",
+    "method_ratio_summary",
 }  # read existing run dirs; never create one
 
 

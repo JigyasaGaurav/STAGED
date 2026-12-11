@@ -1,0 +1,7 @@
+# 035 follow-up: the side-40 ablation found AMG-preconditioned LOBPCG 4.5x faster than shift-invert
+# with slightly lower fill; rerun every size with it (geometric ND kept as the paired reference).
+base: _base.yaml
+methods:
+  - {name: direct_ndgrid, type: direct, ordering: ND_GRID, batch: 256, nd_leaf: 2}
+  - {name: spec_lobpcg, type: direct, ordering: ND_SPECTRAL, batch: 256, nd_leaf: 8,
+     nd_spectral: {dense_max: 300, n_candidates: 1, eig_solver: lobpcg_amg}}

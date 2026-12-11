@@ -1,0 +1,8 @@
+# Paired per-seed wall ratios for 055 (real CONUS graph vs uniform kNN control).
+task: method_ratio_summary
+run_dirs:
+  - results/station-scale/20261206/conus_n65k_k8_local_tau0.1-0.0035_p64
+  - results/station-scale/20261206/uniform_knn_n65k_k8_tau0.1-0.0035_p64
+methods: [cert_support_lump, cert_support_lump_r3, cert_jacobi, cert_amg]
+references: [metis_ref, cert_jacobi]
+win_threshold: {metis_ref: 0.9, cert_jacobi: 1.0}   # 055 H3 (lump r1.5 >= 0.9x direct = no gain)

@@ -1,0 +1,6 @@
+# one-seed timing probe for queue 119 at 2D side 256 (n 65k), all long fractions
+base: _large.yaml
+seeds: [3407]
+output: {exp_name: probe_d2_side256_frac0-0.1_tau0.1}
+problem:
+  graph: {dim: 2, side: 256}

@@ -1,0 +1,18 @@
+# 055 station-scale (queue 124 + 129, subtree C/D, parent 053): link-length profile of the real
+# GHCN station kNN graph at continental scale vs a uniform kNN graph and the 053 grids.
+task: edge_profile
+seed: 3407
+radii: [1.5, 2.0, 3.0]
+quantiles: [0.5, 0.9, 0.99, 0.999]
+bins: 80
+output: {root: results, idea: station-scale, exp_name: edge_profile_conus_k8}
+graphs:
+  conus_k8_local:
+    {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, id_prefix: US, box: [24.5, 49.5, -125.0, -66.5],
+     projection: sphere, min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local}
+  conus_k8_local_sub16k:
+    {kind: stations_knn, path: data/raw/ghcn/ghcnd-stations.txt, id_prefix: US, box: [24.5, 49.5, -125.0, -66.5],
+     projection: sphere, min_dist_km: 0.1, k: 8, lengthscale_factor: 1.0, bandwidth: local, max_nodes: 16384}
+  uniform_knn_k8_n65k: {kind: knn, n: 65536, k: 8, lengthscale_factor: 1.0}
+  grid_d2_side256: {kind: grid, side: 256, weight_low: 0.5, weight_high: 1.5}
+  grid_long_d2_side256_5pct: {kind: grid_long, dim: 2, side: 256, weight_low: 0.5, weight_high: 1.5, long_frac: 0.05, min_dist_frac: 0.5}

@@ -1,0 +1,7 @@
+# 062 carry-buckets: per-seed totals over 10 greedy steps.
+task: bucket_screen_summary
+mode: greedy
+run_dirs:
+  - results/carry-buckets/20261207/conus_n65k_tau0.1_all_p4096_k128_steps10
+  - results/carry-buckets/20261207/conus_n65k_tau0.1_region_p4096_k64_steps10
+  - results/carry-buckets/20261207/conus_n65k_tau0.0035_region_p4096_k128_steps10

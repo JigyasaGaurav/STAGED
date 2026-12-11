@@ -1,0 +1,14 @@
+# n 262k: MMD referee is too slow with long edges (a side-512 / 10% probe ran > 13 min in MMD and was
+# stopped), so METIS is the referee here and long_frac stops at 0.05. The referee row is the direct method.
+base: _large.yaml
+output: {exp_name: d2_side512_frac0-0.05_tau0.1_p64_metisref}
+problem:
+  graph: {dim: 2, side: 512}
+direct: {name: metis_ref, ordering: ND_METIS, batch: 256, nd_metis: {seed: 0, nseps: 1, niter: 10, ccorder: false}}
+methods:
+  - {name: cert_jacobi, type: adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: jacobi}}
+  - {name: cert_amg, type: adaptive, chunk: 1, max_iters: 20000, eps_abs: 0.0, eps_rel: 1.0e-9,
+     diag_bound: quadratic, precond: {kind: amg, max_coarse: 10}}
+sweep:
+  graph.long_frac: [0.0, 0.01, 0.05]
