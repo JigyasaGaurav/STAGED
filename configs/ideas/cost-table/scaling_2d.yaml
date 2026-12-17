@@ -1,0 +1,7 @@
+# 2D 5-point grids, n = 1024 .. 65536, two noise levels, pool 256. ~8 min per seed (timing probe).
+base: _base.yaml
+output: {exp_name: scaling_2d_side32-256_tau}
+sweep:
+  graph.dim: [2]
+  graph.side: [32, 45, 64, 90, 128, 181, 256]
+  gp.tau: [1.0, 0.1]

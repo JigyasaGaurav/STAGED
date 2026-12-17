@@ -1,0 +1,13 @@
+# 012 direct-fair: a fairer direct baseline for the 007 cost table. Reference = SuperLU on the
+# grid permuted by geometric nested dissection (ND_GRID), costed as Cholesky (flop_model
+# cholesky in the cost analysis); the 007 baseline (LU, MMD ordering) runs as a method.
+# Hypotheses fixed before the run: resources/docs/agents/012_20261203_direct-fair.md.
+base: ../cost-table/_base.yaml
+output: {idea: direct-fair, exp_name: CHANGE_ME}
+direct: {name: direct_nd, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+methods:
+  - {name: adaptive_res_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: jacobi}}
+  - {name: uniform_1e-4, type: uniform_pcg, tol: 1.0e-4, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: direct_lu_mmd, type: direct, ordering: MMD_AT_PLUS_A, batch: 256}

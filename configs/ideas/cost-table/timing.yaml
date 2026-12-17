@@ -1,0 +1,8 @@
+# Timing probe: largest 2D and 3D sizes, one seed, slow tau.
+base: _base.yaml
+output: {exp_name: timing_largest}
+seeds: [3407]
+sweep:
+  graph.dim: [3]
+  graph.side: [40]
+  gp.tau: [0.1]

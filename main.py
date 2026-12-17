@@ -207,7 +207,14 @@ def _failure_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _cost(cfg, run_dir):
+    from src.analysis.cost import run
+
+    run(cfg, run_dir)
+
+
 TASKS = {
+    "cost": _cost,
     "tracker": _tracker,
     "failure_audit": _failure_audit,
     "failure_summary": _failure_summary,
@@ -242,6 +249,7 @@ TASKS = {
     "edge_profile": _edge_profile,
 }
 ANALYSIS_TASKS = {
+    "cost",
     "tracker",
     "block_bootstrap",
     "gap_analysis",

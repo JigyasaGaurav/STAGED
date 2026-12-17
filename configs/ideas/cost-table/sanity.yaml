@@ -1,0 +1,10 @@
+# Sanity: the 002 sweep_grid instance (2D side 64, tau 1, all targets, seed 3407).
+# Expect direct_lu chosen 2176 and factor_nnz 126532, uniform_1e-2 / 1e-4 work_equiv
+# 2048 / 3832, as in results/certified-pcg/20261130/sweep_grid (same rng stream for dim=2).
+base: _base.yaml
+output: {exp_name: sanity_grid64}
+seeds: [3407]
+sweep:
+  graph.dim: [2]
+  graph.side: [64]
+  gp.tau: [1.0]
