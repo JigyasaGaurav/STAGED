@@ -292,9 +292,11 @@ def run(cfg: dict[str, Any], run_dir: Path) -> None:
             ref_q=ref_q, targets=targets, mask=mask, rng=rng,
         )  # fmt: skip
         rows.append({**base, "method": "selinv_carried", "step_seconds": result["step_seconds"],
-                     "total_seconds": float(np.sum(result["step_seconds"])), "picks": result["picks"],
+                     "total_seconds": float(np.sum(result["step_seconds"])),
+                     "picks": result["picks"],
                      "contenders": result["contenders"], "evaluated": result["evaluated"],
-                     "bound_violations": result["bound_violations"], "t_cold_selinv": result["t_cold"],
+                     "bound_violations": result["bound_violations"],
+                     "t_cold_selinv": result["t_cold"],
                      "backend": backend, "t_jit_warmup": t_warm, "select": result["select"],
                      "targets": int(targets.size), "bracket": result["bracket"],
                      **({"buckets": result["buckets"]} if "buckets" in result else {}),

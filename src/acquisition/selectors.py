@@ -390,12 +390,11 @@ def eliminate(
             # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
             energy_ub = None
             if use_radau:
-                # gamma*rho bounds the energy of A^{-1} r_rec; the true error is A^{-1} r_true with
-                # r_true = r_rec + delta, and ||A^{-1} delta||_A <= ||delta|| / sqrt(lam). Adding that
-                # term keeps the bound valid after CG stagnates (recursive rho keeps falling while
-                # the true error does not). (1 + eta) absorbs rounding in the near-tight regime.
+                # Correct for drift between the recursive and true residuals. For their
+                # difference delta, ||A^{-1} delta||_A <= ||delta|| / sqrt(lam).
+                # The relative pad accounts for rounding near convergence.
                 true_norm = np.linalg.norm(Rres, axis=0)
-                drift = np.linalg.norm(Rres - np.take(solver.R, act, axis=1), axis=0)  # (|act|,) = ||delta||
+                drift = np.linalg.norm(Rres - np.take(solver.R, act, axis=1), axis=0)
                 radau = solver.energy_upper(act)  # (|act|,), inf where gamma is unusable
                 energy_ub = (1.0 + eta) * (np.sqrt(radau) + drift / np.sqrt(prob.lam_floor)) ** 2
                 bad = ~np.isfinite(energy_ub) | (drift > drift_tol * np.maximum(true_norm, 1e-300))

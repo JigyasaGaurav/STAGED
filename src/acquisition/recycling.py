@@ -175,7 +175,9 @@ class Recycler:
         M_old = self.M_last
         if M_old is None or M_old.name != cfg["precond"]["kind"]:
             M_old = None
-        X[:, jb], R[:, jb] = refine_column(old.A, X[:, jb], R[:, jb], b, cfg, work, M_old, old.coords)
+        X[:, jb], R[:, jb] = refine_column(
+            old.A, X[:, jb], R[:, jb], b, cfg, work, M_old, old.coords
+        )
         den = prob.sigma2 + X[b, jb]
         # Exact sigma^2 + (s_b)_b >= sigma^2 + 1/A_bb; a warm value below this fraction of it
         # means the winner column is too inaccurate for gamma to be trusted: start cold.

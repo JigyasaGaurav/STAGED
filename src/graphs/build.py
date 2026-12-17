@@ -240,43 +240,6 @@ def _finish(W: sp.csr_matrix) -> sp.csr_matrix:
     return W
 
 
-def knn_weights(
-    pts: np.ndarray, k: int, lengthscale_factor: float, bandwidth: str = "global"
-) -> sp.csr_matrix:
-    """Symmetrized k-NN adjacency with Gaussian weights on points (n, d) -> (n, n).
-
-    global: w_ij = exp(-|p_i - p_j|^2 / ell^2), ell = factor * median k-NN distance, so
-        weights stay O(1) across sizes and units. Suits roughly uniform densities.
-    local: self-tuning w_ij = exp(-|p_i - p_j|^2 / (factor^2 s_i s_j)), s_i = distance from i
-        to its k-th neighbour (Zelnik-Manor & Perona, NIPS 2004). Needed for clustered real
-        layouts, where a global ell makes remote nodes' weights underflow to 0 (isolated nodes
-        then tie exactly at the prior score).
-    """
-    n = pts.shape[0]
-    dist, nbr = cKDTree(pts).query(pts, k=k + 1)  # (n, k+1); column 0 is the point itself
-    dist, nbr = dist[:, 1:], nbr[:, 1:]  # (n, k)
-    if bandwidth == "global":
-        ell = lengthscale_factor * np.median(dist)
-        w = np.exp(-((dist / ell) ** 2)).ravel()  # same rounding as before the refactor (006)
-    elif bandwidth == "local":
-        s = dist[:, -1]  # (n,) k-th neighbour distance
-        if s.min() <= 0.0:
-            raise ValueError("local bandwidth needs distinct points (raise min_dist_km)")
-        scale2 = lengthscale_factor**2 * s[:, None] * s[nbr]  # (n, k), symmetric in (i, j)
-        w = np.exp(-(dist**2) / scale2).ravel()
-    else:
-        raise ValueError(f"unknown bandwidth: {bandwidth}")
-    rows = np.repeat(np.arange(n), k)
-    W = sp.coo_matrix((w, (rows, nbr.ravel())), shape=(n, n)).tocsr()
-    return W.maximum(W.T).tocsr()  # symmetrize: keep edge if either endpoint lists it
-
-
-def _finish(W: sp.csr_matrix) -> sp.csr_matrix:
-    W.setdiag(0.0)
-    W.eliminate_zeros()
-    return W
-
-
 def knn_graph(
     n: int, rng: np.random.Generator, k: int, lengthscale_factor: float
 ) -> tuple[sp.csr_matrix, np.ndarray]:
