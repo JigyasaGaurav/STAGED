@@ -1,0 +1,4 @@
+# 081 H4 ablation: 071's contenders-only rule (exact solves for every hi >= max lo) with the bucket bracket.
+base: conus_n16k_k256.yaml
+output: {exp_name: conus_n16384_tau0.0035_region_p4096_k256_contenders_steps10}
+selinv: {select: contenders}

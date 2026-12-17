@@ -1,0 +1,4 @@
+# 071 shard: n 16k (see conus_n8k.yaml for hypotheses).
+base: conus_n8k.yaml
+output: {exp_name: conus_n16384_tau0.0035_all_p4096_h0.1_steps10}
+problem: {graph: {max_nodes: 16384}}

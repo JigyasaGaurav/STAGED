@@ -1,0 +1,4 @@
+# 069 selinv-bounds: smaller instance (n 4096, pool 2048) for the size trend.
+base: conus_n8k.yaml
+output: {exp_name: conus_n4096_tau0.0035_all_p2048_h0.1}
+problem: {graph: {max_nodes: 4096}, pool: {size: 2048}}

@@ -1,0 +1,4 @@
+# 076 shard: 3D grid side 32 (n 32768), random edge weights in [0.5, 1.5] (hypotheses in knn2d_base.yaml).
+base: knn2d_base.yaml
+output: {exp_name: grid3d_side32_tau0.0035_all_p4096_h0.1}
+problem: {graph: {kind: grid, dim: 3, side: 32, weight_low: 0.5, weight_high: 1.5}}

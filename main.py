@@ -15,6 +15,24 @@ from src.utils.config import load_config
 from src.utils.io import make_run_dir
 
 
+def _selinv_greedy(cfg, run_dir):
+    from src.experiments.selinv_greedy import run
+
+    run(cfg, run_dir)
+
+
+def _selinv_screen(cfg, run_dir):
+    from src.experiments.selinv_screen import run
+
+    run(cfg, run_dir)
+
+
+def _selinv_summary(cfg, run_dir):
+    from src.analysis.selinv_summary import run
+
+    run(cfg, run_dir)
+
+
 def _acquire(cfg, run_dir):
     from src.experiments.acquire import run
 
@@ -112,6 +130,9 @@ TASKS = {
     "bucket_screen": _bucket_screen,
     "bucket_greedy": _bucket_greedy,
     "bucket_screen_summary": _bucket_screen_summary,
+    "selinv_screen": _selinv_screen,
+    "selinv_greedy": _selinv_greedy,
+    "selinv_summary": _selinv_summary,
     "summarize": _summarize,
     "compare": _compare,
     "crossover": _crossover,
@@ -126,6 +147,7 @@ ANALYSIS_TASKS = {
     "global_summary",
     "bucket_screen_summary",
     "summarize",
+    "selinv_summary",
     "compare",
     "crossover",
     "sweep_slopes",

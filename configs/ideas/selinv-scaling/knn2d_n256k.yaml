@@ -1,0 +1,4 @@
+# 076 shard: 2D kNN n 262144 (hypotheses in knn2d_base.yaml).
+base: knn2d_base.yaml
+output: {exp_name: knn2d_n262144_tau0.0035_all_p4096_h0.1}
+problem: {graph: {n: 262144}}

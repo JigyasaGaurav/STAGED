@@ -1,0 +1,4 @@
+# 076 timing probe: one seed at the largest 3D size.
+base: grid3d_side48.yaml
+seeds: [3407]
+output: {exp_name: probe_grid3d_side48}

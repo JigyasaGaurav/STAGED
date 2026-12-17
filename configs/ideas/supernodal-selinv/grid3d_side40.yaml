@@ -1,0 +1,7 @@
+# 176 supernodal selected inversion: 076's 3D side-40 cell with the block Takahashi kernel.
+# H1: selinv sweep >= 3x faster than 076 sparse_jit (96 s for 3 sweeps -> <= 32 s); H2: ratio selinv/direct < 1
+# at side 40 (076: 1.75); H3: 2D kNN and CONUS cells no slower than 076; H4: same winner, 0 bound violations,
+# diag agrees with direct to 1e-12.
+base: ../selinv-scaling/grid3d_side40.yaml
+output: {idea: supernodal-selinv, exp_name: grid3d_side40_tau0.0035_all_p4096_h0.1_supernodal}
+selinv: {backend: supernodal}

@@ -1,0 +1,7 @@
+# 073 selinv-jit: per-run-dir greedy table (selinv_greedy_summary.md), compare 071.
+task: selinv_summary
+mode: greedy
+run_dirs:
+  - results/selinv-jit/20261207/conus_n8192_tau0.0035_all_p4096_h0.1_steps10
+  - results/selinv-jit/20261207/conus_n16384_tau0.0035_all_p4096_h0.1_steps10
+  - results/selinv-jit/20261207/conus_n65536_tau0.0035_all_p4096_h0.1_steps10

@@ -1,0 +1,13 @@
+# 071 carried-selinv (queue 164, Codex 12-07d idea 1 + 069, subtree D/M x B, parent 069). Greedy over
+# 10 steps, all targets, tau 0.0035, P 4096 on the CONUS station subsample (069 problem).
+# selinv_carried: 069 cold bounds, then each step two solves shift every interval exactly.
+# Hypotheses fixed before the run (agent doc 071):
+#   H1 selinv_carried total <= 0.5x direct_carried (exact cold + two solves/step) at n 8k and 16k
+#      in >= 2/3 seeds.
+#   H2 selinv_carried total <= 0.1x direct_fresh (refactor + all pool solves every step), same cells.
+#   H3 identical picks for all three methods, 0 bound violations, carried-q drift <= 1e-8.
+#   H4 contenders at step 10 <= 5x contenders at step 1 (constant width vs shrinking q).
+base: ../selinv-bounds/conus_n8k.yaml
+task: selinv_greedy
+output: {idea: carried-selinv, exp_name: conus_n8192_tau0.0035_all_p4096_h0.1_steps10}
+greedy: {steps: 10}

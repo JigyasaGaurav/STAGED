@@ -1,0 +1,4 @@
+# 081 shard: n 65,536, k 256 (hypotheses in conus_n16k_k64.yaml).
+base: conus_n65k_k64.yaml
+output: {exp_name: conus_n65536_tau0.0035_region_p4096_k256_lazy_steps10}
+selinv: {buckets: 256}

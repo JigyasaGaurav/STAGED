@@ -1,0 +1,4 @@
+# 176: 076's knn2d_n128k cell with the supernodal selinv backend (hypotheses in grid3d_side40.yaml).
+base: ../selinv-scaling/knn2d_n128k.yaml
+output: {idea: supernodal-selinv, exp_name: knn2d_n131072_tau0.0035_all_p4096_h0.1_supernodal}
+selinv: {backend: supernodal}

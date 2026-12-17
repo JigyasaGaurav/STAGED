@@ -1,0 +1,6 @@
+# 081 probe: n 8k, one seed, 4 steps (output dir, metrics, picks, violations before the sweep).
+base: conus_n16k_k64.yaml
+seeds: [3407]
+output: {exp_name: probe_conus_n8192_region_k64_steps4}
+problem: {graph: {max_nodes: 8192}}
+greedy: {steps: 4}

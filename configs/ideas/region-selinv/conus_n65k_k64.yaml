@@ -1,0 +1,4 @@
+# 081 shard: n 65,536 (hypotheses in conus_n16k_k64.yaml).
+base: conus_n16k_k64.yaml
+output: {exp_name: conus_n65536_tau0.0035_region_p4096_k64_lazy_steps10}
+problem: {graph: {max_nodes: 65536}}

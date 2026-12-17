@@ -1,0 +1,9 @@
+# 073 selinv-jit (queue 161, subtree D/M, parent 069/071): Takahashi recurrence with C stored on L's pattern
+# in a numba kernel (backend sparse_jit) instead of the dense (n, n) Python pilot. Same problems as 069.
+# Hypotheses fixed before the runs (agent doc 073):
+#   H1 three JIT sweeps (t_selinv3) <= 2 s at n 65k in 3/3 seeds; diag equals the LU check (diag_max_abs_err) as in 069.
+#   H2 selinv_screen ratio_selinv_direct <= 0.2x at n 65k in >= 2/3 seeds (069 dense pilot: 0.69-0.71).
+#   (H3, H4 in greedy_n8k.yaml.)
+base: ../selinv-bounds/conus_n65k.yaml
+output: {idea: selinv-jit}
+selinv: {backend: sparse_jit}

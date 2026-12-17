@@ -1,0 +1,4 @@
+# 076 timing probe: one seed at the largest 2D size.
+base: knn2d_n256k.yaml
+seeds: [3407]
+output: {exp_name: probe_knn2d_n262144}

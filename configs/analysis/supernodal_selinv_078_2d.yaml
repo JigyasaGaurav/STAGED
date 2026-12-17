@@ -1,0 +1,9 @@
+# 078 supernodal-selinv: all CONUS stations + 2D kNN 64k-262k, compare 076; table/plot in the n 262k dir.
+task: selinv_summary
+xlabel: "nodes n"
+out_dir: results/supernodal-selinv/20261207/knn2d_n262144_tau0.0035_all_p4096_h0.1_supernodal
+run_dirs:
+  - results/supernodal-selinv/20261207/conus_nall_tau0.0035_all_p4096_h0.1_supernodal
+  - results/supernodal-selinv/20261207/knn2d_n65536_tau0.0035_all_p4096_h0.1_supernodal
+  - results/supernodal-selinv/20261207/knn2d_n131072_tau0.0035_all_p4096_h0.1_supernodal
+  - results/supernodal-selinv/20261207/knn2d_n262144_tau0.0035_all_p4096_h0.1_supernodal
