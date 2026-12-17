@@ -1,15 +1,16 @@
-# Sparse
+# STAGED
 
-Residual-certified greedy variance reduction for Gaussian processes on graphs.
+**Structure-Aware Gaussian Fields Experimental Design**
 
-Pick the next sensor on a graph GP by solving sparse systems with PCG, and stop each
-solve as soon as residual-based score intervals certify the greedy winner.
+STAGED places sensors to reduce prediction variance on a graph Gaussian field. It
+uses score bounds and sparse linear solves to recover the greedy choice with less
+work. It also reuses calculations across sensor selections.
 
 ## Setup
 
 ```bash
-uv sync
-uv run pytest
+uv sync --locked
+uv run --locked pytest
 ```
 
 ## Running

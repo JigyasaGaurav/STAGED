@@ -1,4 +1,4 @@
-"""Single entry point for every experiment.
+"""Single entry point for STAGED experiments.
 
     uv run python main.py --config configs/<task>/<file>.yaml [key.sub=value ...]
 
