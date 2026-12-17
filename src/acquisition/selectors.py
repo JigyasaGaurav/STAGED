@@ -30,7 +30,7 @@ from src.acquisition.global_bound import topk_sum
 from src.gp.model import GraphGPProblem
 from src.solvers.direct import factorize
 from src.solvers.pcg import BlockPCG, WorkCounter, col_index, make_pcg
-from src.solvers.preconditioners import build_preconditioner
+from src.solvers.preconditioners import Preconditioner, build_preconditioner
 
 
 @dataclass
@@ -117,17 +117,19 @@ def uniform_solve(
     work: WorkCounter,
     X0: np.ndarray | None = None,
     R0: np.ndarray | None = None,
+    M: Preconditioner | None = None,
 ) -> tuple[np.ndarray, np.ndarray, int, np.ndarray, int]:
     """Run each column until the recursive AND true residual norms are <= tol.
 
     Optional warm start (X0, R0 = E - A X0). Returns (X, R, n_capped, iters, state_bytes);
     R is the true residual of converged columns and the recursive one of capped columns
     (used only as a warm-start value, never certified).
+    M: prebuilt preconditioner (None: build one on prob.A).
     """
     n, cand = prob.n, prob.candidates
     tol, cap = float(cfg["tol"]), int(cfg["max_iters"])
     E = _unit_rhs(n, cand)
-    M = build_preconditioner(cfg["precond"], prob.A, prob.coords)
+    M = build_preconditioner(cfg["precond"], prob.A, prob.coords) if M is None else M
     solver = BlockPCG(prob.A, E, M, work, X0, R0)
     m = cand.size
     R_out = solver.R.copy()  # (n, m)
@@ -277,12 +279,15 @@ def eliminate(
     work: WorkCounter,
     X0: np.ndarray | None = None,
     R0: np.ndarray | None = None,
+    M: Preconditioner | None = None,
 ) -> Elimination:
     """Certified elimination. Intervals are intersected across checkpoints.
 
     Warm start: X0 (n, m) with its exact residual R0 = E - A X0. Intervals are then
     evaluated once before any iteration, so candidates whose warm interval is already
     dominated cost nothing. Cold start (X0 None) is the original method.
+    M: prebuilt preconditioner (None: build one on prob.A). The certificate never uses M
+    (intervals rest on true residuals of A and lam_floor of A), so any SPD M is safe.
 
     Allocation (cfg `allocation`, default round_robin):
       round_robin    every active candidate gets `chunk` iterations per round.
@@ -334,7 +339,7 @@ def eliminate(
         raise ValueError("radau_eta must be >= 0")
     solver = make_pcg(
         prob.A, E, cfg, work, X0, R0, prob.coords,
-        radau_lam_floor=prob.lam_floor * safety if use_radau else None,
+        M=M, radau_lam_floor=prob.lam_floor * safety if use_radau else None,
     )  # fmt: skip
     A_diag = prob.A.diagonal()
     R_true = E.copy() if R0 is None else R0.copy()  # (n, m) true residual at last check

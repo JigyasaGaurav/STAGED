@@ -315,15 +315,17 @@ def make_pcg(
     coords: np.ndarray | None = None,
     *,
     radau_lam_floor: float | None = None,
+    M: Preconditioner | None = None,
 ) -> BlockPCG | MixedPCG:
     """Build the PCG solver a method config asks for.
 
     cfg keys: precond (preconditioner config), precision (float64 | mixed, default
     float64), drift_tol and max_restarts (mixed only, see MixedPCG).
+    M: a prebuilt preconditioner (e.g. one frozen across greedy steps); None builds one on A.
     """
     precision = cfg.get("precision", "float64")
     if precision == "float64":
-        M = build_preconditioner(cfg["precond"], A, coords)
+        M = build_preconditioner(cfg["precond"], A, coords) if M is None else M
         mu = None
         if radau_lam_floor is not None:
             if not hasattr(M, "spectral_floor"):
@@ -331,6 +333,8 @@ def make_pcg(
             mu = M.spectral_floor(radau_lam_floor)
         return BlockPCG(A, B, M, work, X0, R0, radau_mu=mu)
     if precision == "mixed":
+        if M is not None:
+            raise ValueError("a prebuilt preconditioner is only supported in float64")
         # Preconditioner built from the float32 matrix so Jacobi stays float32 throughout.
         M32 = _CastPreconditioner(build_preconditioner(cfg["precond"], A.astype(np.float32)))
         return MixedPCG(

@@ -1,0 +1,29 @@
+# 036 frozen AMG: reuse the step-0 AMG hierarchy across greedy steps (queue 64).
+# Refined 3D grids (h^-2 L + tau I + D, 022), where Jacobi PCG work grows like h^-1 and AMG is needed.
+base: ../refine-scaling/_base.yaml
+greedy_steps: 10
+# Fresh direct referee on steps 0 and 9; exact Woodbury scores (checked there) in between.
+direct: {steps: [0, 9], fallback: woodbury_nd}
+output: {idea: frozen-amg, exp_name: CHANGE_ME}
+problem:
+  graph: {h_power: 2.0, side: 32}
+  gp: {tau: 0.1}
+  pool: {kind: random, size: 64}
+methods:
+  - {name: rec_rr_amg, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, freeze: false}}
+  - {name: rec_rr_amg_frz, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, freeze: true}}
+  - {name: rec_rr_jac, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: jacobi}}
+  - {name: rec_rr_hyb, type: recycled_adaptive, chunk: 4, max_iters: 20000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, diag_bound: quadratic, residual: recompute, winner_tol: 1.0e-8,
+     precond: {kind: amg, max_coarse: 10, warm: {kind: jacobi}}}
+  - {name: rec_uni_amg_frz, type: recycled_uniform, tol: 1.0e-6, chunk: 4, max_iters: 20000,
+     winner_tol: 1.0e-8, precond: {kind: amg, max_coarse: 10, freeze: true}}
+  - {name: woodbury_nd, type: woodbury_direct, ordering: ND_GRID, nd_leaf: 2, batch: 256}
+sweep:
+  graph.side: [32]
