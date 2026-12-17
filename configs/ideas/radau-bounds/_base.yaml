@@ -1,0 +1,22 @@
+# 004 radau-bounds: Gauss-Radau energy-error bounds vs residual bounds in the certified selector.
+# Development seeds 3407-3411; frozen evaluation seeds 3412-3421 (set seeds=... at launch).
+base: ../certified-pcg/_base.yaml
+output: {idea: radau-bounds, exp_name: CHANGE_ME}
+# Gauss-Radau knobs per method: mu = certified spectral floor * radau_mu_safety (0 < s <= 1);
+# columns whose recursive-vs-true residual drift exceeds radau_drift_tol use the residual bound;
+# radau_eta inflates the corrected bound (1+eta)(sqrt(gamma rho) + ||r_true - r_rec||/sqrt(tau))^2.
+methods:
+  - {name: adaptive_res_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: jacobi}}
+  - {name: adaptive_radau_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: radau, radau_mu_safety: 1.0, radau_drift_tol: 1.0e-3, radau_eta: 1.0e-6,
+     precond: {kind: jacobi}}
+  - {name: adaptive_radaudenom_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: radau_denominator, radau_mu_safety: 1.0,
+     radau_drift_tol: 1.0e-3, radau_eta: 1.0e-6, precond: {kind: jacobi}}
+  - {name: adaptive_res_none, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: none}}
+  - {name: adaptive_radau_none, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: radau, radau_mu_safety: 1.0, radau_drift_tol: 1.0e-3, radau_eta: 1.0e-6,
+     precond: {kind: none}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}

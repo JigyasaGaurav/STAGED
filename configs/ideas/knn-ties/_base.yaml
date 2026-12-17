@@ -1,0 +1,27 @@
+# 006 knn-ties: near-ties on k-NN geometry and over several greedy steps.
+# Mirror-symmetric k-NN point cloud (every node ties exactly with its mirror twin at j = 0),
+# edge weights scaled by U(1 - j, 1 + j). Five greedy steps; each method also follows its own
+# path (greedy_mode: own_path) so compounding of wrong picks is measured.
+# Hypotheses fixed before the run: see resources/docs/agents/006_20261201_knn-ties.md.
+base: ../gap-sweep/_base.yaml
+output: {idea: knn-ties, exp_name: CHANGE_ME}
+greedy_steps: 5
+greedy_mode: own_path
+problem:
+  graph: {kind: mirror_knn, n: 1024, k: 8, lengthscale_factor: 1.0}
+sweep:
+  graph.weight_jitter: [0.0, 1.0e-7, 1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 0.5]
+  gp.tau: [1.0, 0.1]
+methods:
+  - {name: adaptive_res_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: residual, precond: {kind: jacobi}}
+  - {name: adaptive_radau_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-9, bound: radau, radau_mu_safety: 1.0, radau_drift_tol: 1.0e-3,
+     radau_eta: 1.0e-6, precond: {kind: jacobi}}
+  - {name: adaptive_eps1e-3_jacobi, type: adaptive, chunk: 4, max_iters: 5000, eps_abs: 0.0,
+     eps_rel: 1.0e-3, bound: residual, precond: {kind: jacobi}}
+  - {name: uniform_1e-2, type: uniform_pcg, tol: 1.0e-2, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: uniform_1e-4, type: uniform_pcg, tol: 1.0e-4, max_iters: 5000, precond: {kind: jacobi}}
+  - {name: fixed_10, type: fixed_budget, iters: 10, precond: {kind: jacobi}}
+  - {name: fixed_20, type: fixed_budget, iters: 20, precond: {kind: jacobi}}
+  - {name: fixed_40, type: fixed_budget, iters: 40, precond: {kind: jacobi}}

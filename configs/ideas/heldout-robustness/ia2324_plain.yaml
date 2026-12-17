@@ -1,0 +1,5 @@
+# 047 heldout-robustness (queue 106): 043's model (tau fixed 1 / 0.1) on panel IA fit 2023 / test 2024.
+base: ../heldout-temps/mn.yaml
+model: {common_mode: false, fit_tau: false, restarts: 0}
+panel: {state: IA, train: ["2023-01-01", "2023-12-31"], test: ["2024-01-01", "2024-12-31"]}
+output: {root: results, idea: heldout-robustness, exp_name: ia2324_IA_fit2023_test2024_plain_tau1-0.1_k5-10_r20}

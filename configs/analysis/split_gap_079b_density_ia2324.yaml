@@ -1,0 +1,9 @@
+# 079b (queue 181): greedy edge vs number of existing stations (random splits; 10 = 075), panel ia2324; written into the e70 run dir.
+task: split_gap_summary
+out_dir: results/regional-gap/20261207/ia2324_IA_fit2023_test2024_tauML_random_t20_e70_k5-10_r20_20splits
+runs:
+  - {label: "existing 10 (075)", run_dir: results/block-bootstrap/20261207/ia2324_IA_fit2023_test2024_tauML_init0.1_k5-10_r20_daily_20splits, tau: 0.1}
+  - {label: existing 30, run_dir: results/regional-gap/20261207/ia2324_IA_fit2023_test2024_tauML_random_t20_e30_k5-10_r20_20splits, tau: 0.1}
+  - {label: existing 50, run_dir: results/regional-gap/20261207/ia2324_IA_fit2023_test2024_tauML_random_t20_e50_k5-10_r20_20splits, tau: 0.1}
+  - {label: existing 70, run_dir: results/regional-gap/20261207/ia2324_IA_fit2023_test2024_tauML_random_t20_e70_k5-10_r20_20splits, tau: 0.1}
+  - {label: "region gap buf 25 (079)", run_dir: results/regional-gap/20261207/ia2324_IA_fit2023_test2024_tauML_region50_t20_buf25_k5-10_r20_20splits, tau: 0.1}

@@ -1,0 +1,4 @@
+# 079: wider 75 km buffer variant of mn2324_region_buf25.yaml (25 km hides only ~2 stations; hypotheses there).
+base: mn2324_region_buf25.yaml
+split: {buffer_km: 75.0}
+output: {exp_name: mn2324_MN_fit2023_test2024_tauML_region50_t20_buf75_k5-10_r20_20splits}

@@ -1,0 +1,4 @@
+# 079: scattered control for mn2324_region_buf25.yaml (same counts per seed; hypotheses there).
+base: mn2324_region_buf25.yaml
+split: {mode: scattered}
+output: {exp_name: mn2324_MN_fit2023_test2024_tauML_scattered_matched_buf25_k5-10_r20_20splits}

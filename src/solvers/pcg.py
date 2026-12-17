@@ -62,11 +62,13 @@ class BlockPCG:
         X0: np.ndarray | None = None,
         R0: np.ndarray | None = None,
         rho_floor: float | None = None,
+        radau_mu: float | None = None,
     ) -> None:
         """R0, if given, must equal B - A X0 (the caller already paid for it).
 
         The working precision is B's dtype (float64, or float32 inside MixedPCG); A and M
         must produce that dtype too. rho_floor overrides RHO_FLOOR (float32 underflows it).
+        radau_mu, if given, must be a lower spectral bound for preconditioned A.
         """
         self.A, self.M, self.work = A, M, work
         if hasattr(M, "matvec_equiv"):
@@ -93,6 +95,13 @@ class BlockPCG:
         self.rho_floor = self.RHO_FLOOR if rho_floor is None else rho_floor
         self.rho_stop = self.rho * self.rho_floor
         self.done = self.rho <= 0.0
+        # Gauss-Radau (prescribed node mu below the spectrum) via the CG coefficients
+        # (Meurant and Tichy): ||x* - x_k||_A^2 <= gamma_k * rho_k with gamma_0 = 1/mu,
+        # gamma_{k+1} = (gamma_k - alpha_k) / (mu (gamma_k - alpha_k) + beta_{k+1}).
+        # Exact-arithmetic bound; late iterations can lose it numerically, so a column whose
+        # gamma becomes non-finite or non-positive is marked NaN and callers fall back.
+        self.radau_mu = radau_mu
+        self.gamma = None if radau_mu is None else np.full(m, 1.0 / radau_mu)
 
     def reset(self, cols: np.ndarray, R: np.ndarray) -> None:
         """Restart the given columns from X = 0 with residual (= right-hand side) R.
@@ -109,6 +118,8 @@ class BlockPCG:
         self.rho[cols] = rho
         self.rho_stop[cols] = rho * self.rho_floor
         self.done[cols] = rho <= 0.0
+        if self.gamma is not None:
+            self.gamma[cols] = 1.0 / self.radau_mu
 
     def iterate(self, cols: np.ndarray) -> np.ndarray:
         return np.take(self.X, cols, axis=1)  # (n, |cols|)
@@ -121,7 +132,8 @@ class BlockPCG:
 
     @property
     def state_bytes(self) -> int:
-        return self.X.nbytes + self.R.nbytes + self.Z.nbytes + self.P.nbytes
+        gamma_bytes = 0 if self.gamma is None else self.gamma.nbytes
+        return self.X.nbytes + self.R.nbytes + self.Z.nbytes + self.P.nbytes + gamma_bytes
 
     def recursive_norms(self, cols: np.ndarray) -> np.ndarray:
         return np.linalg.norm(self.R[:, cols], axis=0)
@@ -149,11 +161,24 @@ class BlockPCG:
             self.work.precond_applies += c.size
             rho_new = np.einsum("ij,ij->j", R, Z)
             beta = np.divide(rho_new, self.rho[c], out=np.zeros_like(rho_new), where=rho_new > 0)
+            if self.radau_mu is not None:
+                g = self.gamma[c] - alpha  # (|c|,)
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    g = g / (self.radau_mu * g + beta)
+                g[~np.isfinite(g) | (g <= 0)] = np.nan
+                self.gamma[c] = g
             self.Z[:, ix] = Z
             self.P[:, ix] = Z + beta * P
             self.rho[c] = rho_new
             self.iters[c] += 1
             self.done[c] |= rho_new <= self.rho_stop[c]
+
+    def energy_upper(self, cols: np.ndarray) -> np.ndarray:
+        """Gauss-Radau bound on ||x* - x||_A^2 for the given columns; inf where unavailable."""
+        if self.gamma is None:
+            return np.full(cols.size, np.inf)
+        ub = self.gamma[cols] * self.rho[cols]  # (|cols|,)
+        return np.where(np.isfinite(ub), ub, np.inf)
 
     def true_residual(
         self, cols: np.ndarray, B: np.ndarray, X: np.ndarray | None = None
@@ -288,6 +313,8 @@ def make_pcg(
     X0: np.ndarray | None = None,
     R0: np.ndarray | None = None,
     coords: np.ndarray | None = None,
+    *,
+    radau_lam_floor: float | None = None,
 ) -> BlockPCG | MixedPCG:
     """Build the PCG solver a method config asks for.
 
@@ -296,7 +323,13 @@ def make_pcg(
     """
     precision = cfg.get("precision", "float64")
     if precision == "float64":
-        return BlockPCG(A, B, build_preconditioner(cfg["precond"], A, coords), work, X0, R0)
+        M = build_preconditioner(cfg["precond"], A, coords)
+        mu = None
+        if radau_lam_floor is not None:
+            if not hasattr(M, "spectral_floor"):
+                raise NotImplementedError(f"no certified spectral floor for {M.name}")
+            mu = M.spectral_floor(radau_lam_floor)
+        return BlockPCG(A, B, M, work, X0, R0, radau_mu=mu)
     if precision == "mixed":
         # Preconditioner built from the float32 matrix so Jacobi stays float32 throughout.
         M32 = _CastPreconditioner(build_preconditioner(cfg["precond"], A.astype(np.float32)))

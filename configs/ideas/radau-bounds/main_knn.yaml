@@ -1,0 +1,8 @@
+base: _base.yaml
+output: {exp_name: main_knn}
+problem:
+  graph: {kind: knn, n: 1024, k: 8, lengthscale_factor: 1.0}
+sweep:
+  graph.n: [1024, 4096]
+  gp.tau: [0.05, 0.2, 1.0]
+  targets.kind: [all, region]

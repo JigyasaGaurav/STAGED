@@ -135,7 +135,84 @@ def _bucket_screen_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {
+def _gap_analysis(cfg, run_dir):
+    from src.analysis.gap import run
+
+    run(cfg, run_dir)
+
+
+def _path_analysis(cfg, run_dir):
+    from src.analysis.paths import run
+
+    run(cfg, run_dir)
+
+
+def _failure_audit(cfg, run_dir):
+    from src.experiments.failure import run
+
+    run(cfg, run_dir)
+
+
+def _realized_benefit(cfg, run_dir):
+    from src.experiments.realized import run
+
+    run(cfg, run_dir)
+
+
+def _realized_summary(cfg, run_dir):
+    from src.analysis.realized_summary import run
+
+    run(cfg, run_dir)
+
+
+def _heldout_temps(cfg, run_dir):
+    from src.experiments.heldout import run
+
+    run(cfg, run_dir)
+
+
+def _block_bootstrap(cfg, run_dir):
+    from src.analysis.block_bootstrap import run
+
+    run(cfg, run_dir)
+
+
+def _heldout_summary(cfg, run_dir):
+    from src.analysis.heldout_summary import run
+
+    run(cfg, run_dir)
+
+
+def _heldout_compare(cfg, run_dir):
+    from src.analysis.heldout_compare import run
+
+    run(cfg, run_dir)
+
+
+def _split_gap_summary(cfg, run_dir):
+    from src.analysis.split_gap_summary import run
+
+    run(cfg, run_dir)
+
+
+def _failure_summary(cfg, run_dir):
+    from src.analysis.failure_summary import run
+
+    run(cfg, run_dir)
+
+
+TASKS = {    "failure_audit": _failure_audit,
+    "failure_summary": _failure_summary,
+    "realized_benefit": _realized_benefit,
+    "heldout_temps": _heldout_temps,
+    "block_bootstrap": _block_bootstrap,
+    "heldout_summary": _heldout_summary,
+    "heldout_compare": _heldout_compare,
+    "split_gap_summary": _split_gap_summary,
+    "realized_summary": _realized_summary,
+    "gap_analysis": _gap_analysis,
+    "path_analysis": _path_analysis,
+
     "global_summary": _global_summary,
     "global_bound": _global_bound,
     "acquire": _acquire,
@@ -157,7 +234,15 @@ TASKS = {
     "method_ratio_summary": _method_ratio_summary,
     "edge_profile": _edge_profile,
 }
-ANALYSIS_TASKS = {
+ANALYSIS_TASKS = {    "block_bootstrap",
+    "gap_analysis",
+    "path_analysis",
+    "failure_summary",
+    "realized_summary",
+    "heldout_summary",
+    "split_gap_summary",
+    "heldout_compare",
+
     "global_summary",
     "bucket_screen_summary",
     "summarize",

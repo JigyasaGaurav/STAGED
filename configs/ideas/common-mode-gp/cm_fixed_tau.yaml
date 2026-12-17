@@ -1,0 +1,5 @@
+# 045: add a state-wide common-mode offset c ~ N(0, v_c) (arrowhead precision); tau fixed at the
+# project's two settings; (s, sigma2, v_c) by ML on 2023. v_c0: TMAX anomaly variance is ~30 C^2.
+base: ../heldout-temps/mn.yaml
+model: {common_mode: true, fit_tau: false, v_c0: 10.0, restarts: 3, maxiter: 2000}
+output: {root: results, idea: common-mode-gp, exp_name: cm_tau1-0.1_k5-10_r20}

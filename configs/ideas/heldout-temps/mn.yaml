@@ -1,0 +1,28 @@
+# 043 heldout-temps (queue 75, Codex 12-05d idea 3): greedy vs random designs on REAL held-out
+# Minnesota TMAX anomalies. Data (NOAA/NCEI GHCN-Daily, US public domain; never committed):
+#   curl -o data/raw/ghcn/ghcnd-inventory.txt https://www.ncei.noaa.gov/pub/data/ghcn/daily/ghcnd-inventory.txt
+#   per station: https://www.ncei.noaa.gov/data/global-historical-climatology-network-daily/access/<ID>.csv
+# Fit (s, sigma2) on 2023 only; evaluate on 2024. Hypotheses fixed before runs: agent doc 043.
+task: heldout_temps
+seeds: [3407, 3408, 3409, 3410, 3411]
+taus: [1.0, 0.1]
+budgets: [5, 10]
+n_random: 20
+fit_x0: [1.0, 1.0]
+# Noise floor (deg C^2): unconstrained ML gives sigma2 ~ 1e-14 (probe 20261205/probe_seed3407_tau1),
+# because the graph GMRF's per-node variance acts as a nugget. 0.25 = (0.5 C)^2 instrument error.
+sigma2_floor: 0.25
+panel:
+  inventory: data/raw/ghcn/ghcnd-inventory.txt
+  stations: data/raw/ghcn/ghcnd-stations.txt
+  daily_dir: data/raw/ghcn/daily
+  state: MN
+  first_by: 2015
+  last_from: 2025
+  train: ["2023-01-01", "2023-12-31"]
+  test: ["2024-01-01", "2024-12-31"]
+  min_coverage: 0.8
+  min_dist_km: 0.1
+graph: {k: 8, lengthscale_factor: 1.0, bandwidth: local}
+split: {n_targets: 20, n_existing: 10}
+output: {root: results, idea: heldout-temps, exp_name: mn_tmax_fit2023_test2024_tau1-0.1_k5-10_r20}

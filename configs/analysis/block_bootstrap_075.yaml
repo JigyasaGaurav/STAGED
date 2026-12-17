@@ -1,0 +1,12 @@
+# 075 block-bootstrap (queue 170): season-stratified moving-block bootstrap of R = 1 - MSE_greedy / MSE_random
+# on the three tau-ML held-out panels; combined table/plot in the MN 2023->2024 dir.
+task: block_bootstrap
+blocks: [1, 7, 14, 28]
+budgets: [5, 10]
+n_boot: 2000
+seed: 3407
+out_dir: results/block-bootstrap/20261207/mn2324_MN_fit2023_test2024_tauML_init0.1_k5-10_r20_daily
+runs:
+  - {label: "MN 23->24", run_dir: results/block-bootstrap/20261207/mn2324_MN_fit2023_test2024_tauML_init0.1_k5-10_r20_daily}
+  - {label: "MN 22->23", run_dir: results/block-bootstrap/20261207/mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20_daily}
+  - {label: "IA 23->24", run_dir: results/block-bootstrap/20261207/ia2324_IA_fit2023_test2024_tauML_init0.1_k5-10_r20_daily}

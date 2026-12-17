@@ -1,0 +1,10 @@
+# 075 / queue 175: 047's calibration checks (base emp/pred in band, greedy reduction emp/pred within 2x, greedy/random <= 0.92)
+# on the 20-split tau-ML rerun of panel mn2223. Thresholds as in 047.
+task: heldout_compare
+cal_band: [0.8, 1.25]
+red_factor: 2.0
+h_ratio: 0.92
+reference: tau ML
+out_dir: results/block-bootstrap/20261207/mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20_daily_20splits
+runs:
+  - {label: tau ML, run_dir: results/block-bootstrap/20261207/mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20_daily_20splits, tau: 0.1}

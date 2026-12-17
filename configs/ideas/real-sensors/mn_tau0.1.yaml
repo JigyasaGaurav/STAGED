@@ -1,0 +1,7 @@
+# Main run, tau = 0.1 half: Minnesota GHCN sites, 10 seeds x n_observed {30, 300}, 5 steps.
+# Split by tau so each seed shard stays under 30 min (~100 s per step incl. own paths).
+base: _base.yaml
+output: {exp_name: mn2923_local_obs_tau0.1_5steps}
+sweep:
+  gp.n_observed: [30, 300]
+  gp.tau: [0.1]

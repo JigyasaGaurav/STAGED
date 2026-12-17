@@ -1,0 +1,5 @@
+# 075 extension (queue 174): 20 station splits instead of 5, to narrow the station-sampling interval. Same hypotheses as mn2324.yaml;
+# added question: does the 20-split t-interval of the mean per-split R at k 10 stay above 2% on >= 2/3 panels?
+base: mn2223.yaml
+seeds: [3407, 3408, 3409, 3410, 3411, 3412, 3413, 3414, 3415, 3416, 3417, 3418, 3419, 3420, 3421, 3422, 3423, 3424, 3425, 3426]
+output: {exp_name: mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20_daily_20splits}

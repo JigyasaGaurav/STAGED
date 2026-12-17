@@ -1,0 +1,5 @@
+base: _base.yaml
+output: {exp_name: mn2923_obs30-300_tau1-0.1_k5-10-20}
+sweep:
+  gp.n_observed: [30, 300]
+  gp.tau: [1.0, 0.1]

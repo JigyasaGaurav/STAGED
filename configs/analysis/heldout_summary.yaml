@@ -1,0 +1,7 @@
+# uv run python main.py --config configs/analysis/heldout_summary.yaml run_dir=results/heldout-temps/<date>/<exp>
+# Held-out temperature summary (043). Thresholds = the pre-registered H1/H2 in agent doc 043.
+task: heldout_summary
+run_dir: ???
+out_dir: null
+h1_ratio: 0.9
+h2_factor: 2.0

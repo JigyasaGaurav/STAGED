@@ -1,0 +1,9 @@
+# 079 regional-gap (queue 180, Codex 12-07f idea 2): contiguous observation gap on the 075 panels, 20 splits.
+# Region = 50 stations nearest a random center; 20 targets + pool 30 inside; outside stations within 25 km of the region
+# are hidden, the rest observed. Control: scattered (same counts, same seeds); buffer 0 variant.
+# H1: region (25 km): greedy k 10 >= 3% lower test MSE than the random-design mean (20-split mean) on >= 2/3 panels.
+# H2: region-gap edge >= scattered-control edge on >= 2/3 panels. H3: buffer 0 gives the same sign as buffer 25.
+base: ../block-bootstrap/mn2324_20splits.yaml
+save_daily: false
+split: {mode: region, n_targets: 20, n_region: 50, buffer_km: 25.0}
+output: {idea: regional-gap, exp_name: mn2324_MN_fit2023_test2024_tauML_region50_t20_buf25_k5-10_r20_20splits}

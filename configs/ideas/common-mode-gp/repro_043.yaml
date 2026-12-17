@@ -1,0 +1,5 @@
+# 045 common-mode-gp (queue 105): regression check. 043's model (no common mode, tau fixed,
+# no restarts) through the generalized fit; metrics.jsonl must match 043 byte for byte.
+base: ../heldout-temps/mn.yaml
+model: {common_mode: false, fit_tau: false, restarts: 0}
+output: {root: results, idea: common-mode-gp, exp_name: repro043_tau1-0.1_k5-10_r20}

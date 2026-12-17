@@ -1,0 +1,4 @@
+# 045: 043's model refit with 3 wide-simplex Nelder-Mead restarts (was the 043 ML fit optimal?).
+base: ../heldout-temps/mn.yaml
+model: {common_mode: false, fit_tau: false, restarts: 3, maxiter: 2000}
+output: {root: results, idea: common-mode-gp, exp_name: plain_restarts3_tau1-0.1_k5-10_r20}

@@ -1,0 +1,10 @@
+# Smallest check: n=256, one seed, tie / small / large jitter. Expect a tie (rel gap < 1e-12)
+# at j=0; strict certified methods (eps_rel 1e-9) exact at step 0 and on own paths at j >= 1e-3.
+base: _base.yaml
+output: {exp_name: sanity_n256}
+seeds: [3407]
+problem:
+  graph: {n: 256}
+sweep:
+  graph.weight_jitter: [0.0, 1.0e-3, 1.0e-1]
+  gp.tau: [1.0, 0.1]

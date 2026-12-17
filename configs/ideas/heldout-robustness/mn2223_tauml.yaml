@@ -1,0 +1,7 @@
+# 047 heldout-robustness (queue 106): 045's best-nll model (tau by ML, init 0.1) on panel MN fit 2022 / test 2023.
+# Data: GHCN-Daily (NOAA/NCEI, US public domain), data/raw/ghcn, never committed.
+base: ../heldout-temps/mn.yaml
+taus: [0.1]
+model: {common_mode: false, fit_tau: true, restarts: 3, maxiter: 2000}
+panel: {state: MN, train: ["2022-01-01", "2022-12-31"], test: ["2023-01-01", "2023-12-31"]}
+output: {root: results, idea: heldout-robustness, exp_name: mn2223_MN_fit2022_test2023_tauML_init0.1_k5-10_r20}

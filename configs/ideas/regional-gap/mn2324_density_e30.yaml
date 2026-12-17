@@ -1,0 +1,6 @@
+# 079b (queue 181): greedy edge vs existing-network density. 075's random split with n_existing 30 (075 = 10), same 20 seeds.
+# H (fixed before runs): k 10 edge falls monotonically with n_existing (10 > 30 > 50 > 70) on >= 2/3 panels, and is < 2.5% at 70.
+base: ../block-bootstrap/mn2324_20splits.yaml
+save_daily: false
+split: {mode: random, n_targets: 20, n_existing: 30}
+output: {idea: regional-gap, exp_name: mn2324_MN_fit2023_test2024_tauML_random_t20_e30_k5-10_r20_20splits}

@@ -1,0 +1,5 @@
+# 045: common mode and tau both fit by ML (initial tau from taus).
+base: ../heldout-temps/mn.yaml
+taus: [0.1]
+model: {common_mode: true, fit_tau: true, v_c0: 10.0, restarts: 3, maxiter: 2000}
+output: {root: results, idea: common-mode-gp, exp_name: cm_tauML_init0.1_k5-10_r20}

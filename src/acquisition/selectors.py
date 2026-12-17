@@ -231,7 +231,7 @@ class Elimination:
     trace: list[dict[str, Any]]
     state_bytes: int
     tighten_matvecs: int = 0  # matvecs spent after certification by `_tighten_topk`
-    fp_info: dict[str, float] = field(default_factory=dict)  # fp-safe diagnostics (empty if off)
+    certificate_info: dict[str, Any] = field(default_factory=dict)
 
 
 def _tighten_topk(
@@ -311,10 +311,35 @@ def eliminate(
     if (X0 is None) != (R0 is None):
         raise ValueError("a warm start needs both X0 and its exact residual R0")
     E = _unit_rhs(n, cand)
-    solver = make_pcg(prob.A, E, cfg, work, X0, R0, prob.coords)
+    # bound: residual (||r||/lam radii) | radau (Gauss-Radau energy bound, numerator and
+    # denominator) | radau_denominator (ablation: energy bound in the denominator only).
+    bound = cfg.get("bound", "residual")
+    if bound not in {"residual", "radau", "radau_denominator"}:
+        raise ValueError(f"unknown bound: {bound}")
+    use_radau = bound != "residual"
+    if use_radau and cfg.get("diag_bound", "quadratic") != "quadratic":
+        raise ValueError("Gauss-Radau energy bounds need diag_bound=quadratic")
+    safety = float(cfg.get("radau_mu_safety", 1.0))
+    if not 0.0 < safety <= 1.0:
+        raise ValueError("radau_mu_safety must be in (0, 1]; above 1 breaks the certificate")
+    # The spectral floor is only needed (and only defined) for the Gauss-Radau modes.
+    if use_radau and (cfg.get("fp_safe") or cfg.get("precision", "float64") != "float64"):
+        raise ValueError("Gauss-Radau needs float64 residual checks without fp_safe")
+    # Drift guard: gamma*rho comes from the CG recurrence, which can drift from the true
+    # residual late in the iteration. Columns whose recursive and true residuals differ by
+    # more than drift_tol (relative) fall back to the residual bound for that checkpoint.
+    drift_tol = float(cfg.get("radau_drift_tol", 1e-3))
+    eta = float(cfg.get("radau_eta", 1e-6))
+    if eta < 0:
+        raise ValueError("radau_eta must be >= 0")
+    solver = make_pcg(
+        prob.A, E, cfg, work, X0, R0, prob.coords,
+        radau_lam_floor=prob.lam_floor * safety if use_radau else None,
+    )  # fmt: skip
     A_diag = prob.A.diagonal()
     R_true = E.copy() if R0 is None else R0.copy()  # (n, m) true residual at last check
     lo, hi = np.zeros(m), np.full(m, np.inf)
+    fell_back = np.zeros(m, dtype=bool)  # columns that used the residual fallback at least once
     active = np.ones(m, dtype=bool)
     trace: list[dict[str, Any]] = []
     status = "cap_unresolved"
@@ -358,9 +383,24 @@ def eliminate(
             fp_info["fp_max_eta_over_r"] = max(fp_info["fp_max_eta_over_r"], float(ratio.max()))
         else:
             # x^T A x = x^T (e_i - r): AX = E - R gives q without a second product.
+            energy_ub = None
+            if use_radau:
+                # gamma*rho bounds the energy of A^{-1} r_rec; the true error is A^{-1} r_true with
+                # r_true = r_rec + delta, and ||A^{-1} delta||_A <= ||delta|| / sqrt(lam). Adding that
+                # term keeps the bound valid after CG stagnates (recursive rho keeps falling while
+                # the true error does not). (1 + eta) absorbs rounding in the near-tight regime.
+                true_norm = np.linalg.norm(Rres, axis=0)
+                drift = np.linalg.norm(Rres - np.take(solver.R, act, axis=1), axis=0)  # (|act|,) = ||delta||
+                radau = solver.energy_upper(act)  # (|act|,), inf where gamma is unusable
+                energy_ub = (1.0 + eta) * (np.sqrt(radau) + drift / np.sqrt(prob.lam_floor)) ** 2
+                bad = ~np.isfinite(energy_ub) | (drift > drift_tol * np.maximum(true_norm, 1e-300))
+                energy_ub = np.where(bad, np.inf, energy_ub)
+                fell_back[act[bad]] = True
             l_new, h_new = score_intervals(
                 Xact, Eact - Rres, Rres, cand[act], prob.targets, A_diag,
                 prob.sigma2, prob.lam_floor, cfg.get("diag_bound", "quadratic"),
+                energy_ub=energy_ub,
+                energy_use="denominator" if bound == "radau_denominator" else "both",
             )  # fmt: skip
         lo[act] = np.maximum(lo[act], l_new)
         hi[act] = np.minimum(hi[act], h_new)
@@ -407,7 +447,8 @@ def eliminate(
     return Elimination(
         int(b), status, float(gap), active, solver.full_iterate(), R_true, solver.iters, rounds,
         lo, hi, trace, solver.state_bytes + (R_true.nbytes if X0 is not None else 0), tighten_mv,
-        fp_info,
+        {**fp_info, "bound": bound, "radau_mu": solver.radau_mu if use_radau else None,
+         "radau_fallbacks": int(fell_back.sum())},
     )  # fmt: skip
 
 
@@ -434,7 +475,7 @@ def adaptive_selection(
             "iters_mean": float(el.iters.mean()),
             "rounds": el.rounds,
             "tighten_matvecs": el.tighten_matvecs,
-            **el.fp_info,
+            **el.certificate_info,
             "trace": el.trace,
             # Final certified intervals, only on request (tests, diagnostics): (m,) each.
             **({"lo": el.lo.copy(), "hi": el.hi.copy()} if cfg.get("keep_intervals") else {}),

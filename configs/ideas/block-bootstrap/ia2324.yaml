@@ -1,0 +1,4 @@
+# 170 panel IA fit 2023 / test 2024 (047), per-day losses saved. Hypotheses in mn2324.yaml.
+base: ../heldout-robustness/ia2324_tauml.yaml
+save_daily: true
+output: {root: results, idea: block-bootstrap, exp_name: ia2324_IA_fit2023_test2024_tauML_init0.1_k5-10_r20_daily}

@@ -40,6 +40,8 @@ def score_intervals(
     lam: float,
     diag_bound: str = "quadratic",
     radius: np.ndarray | None = None,
+    energy_ub: np.ndarray | None = None,
+    energy_use: str = "both",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Certified [l, h] for each column. X, AX, Rres are (n, m); returns two (m,) arrays.
 
@@ -47,7 +49,18 @@ def score_intervals(
     diag_bound="radius" bounds (s_i)_i by x_i +/- d (error shrinks with ||r||): ablation.
     radius: optional (m,) bound d >= ||s_i - x|| replacing ||r|| / lam (e.g. the exact error
     norm in an oracle audit). Then r^T A^{-1} r = e^T r <= ||r|| d (Cauchy-Schwarz, A e = r).
+
+    energy_ub (m,): any certified upper bound on the energy error ||s_i - x||_A^2
+    (= r^T A^{-1} r = (s_i)_i - q), e.g. Gauss-Radau from the CG coefficients. With
+    E = min(||r||^2/lam, energy_ub):
+      energy_use="both":        d = sqrt(E/lam) (since ||e||_2^2 <= ||e||_A^2/lam), d_+ = q + E
+      energy_use="denominator": only d_+ = q + E (ablation; numerator keeps ||r||/lam).
+    With energy_ub=None this reduces exactly to the residual bounds.
     """
+    if energy_use not in {"both", "denominator"}:
+        raise ValueError(f"unknown energy_use: {energy_use}")
+    if energy_ub is not None and diag_bound != "quadratic":
+        raise ValueError("energy_ub requires diag_bound='quadratic'")
     m = cand.size
     cols = np.arange(m)
     rnorm = np.linalg.norm(Rres, axis=0)  # (m,)
@@ -57,8 +70,14 @@ def score_intervals(
     floor = 1.0 / A_diag[cand]  # 1/A_ii <= (A^{-1})_ii by Cauchy-Schwarz
     if diag_bound == "quadratic":
         q = 2.0 * x_ii - np.einsum("ij,ij->j", X, AX)  # (m,)
+        energy = rnorm**2 / lam if radius is None else rnorm * radius
+        if energy_ub is not None:
+            tighter = energy_ub < energy  # (m,); elsewhere keep the residual radius bit-exact
+            energy = np.where(tighter, energy_ub, energy)
+            if energy_use == "both":
+                d = np.where(tighter, np.sqrt(energy / lam), d)  # (m,); never above ||r||/lam
         d_lo = np.maximum(floor, q)
-        d_hi = q + (rnorm**2 / lam if radius is None else rnorm * radius)
+        d_hi = q + energy
     elif diag_bound == "radius":
         d_lo = np.maximum(floor, x_ii - d)
         d_hi = x_ii + d

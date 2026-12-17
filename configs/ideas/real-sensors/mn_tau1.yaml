@@ -1,0 +1,6 @@
+# Main run, tau = 1 half (see mn_tau0.1.yaml).
+base: _base.yaml
+output: {exp_name: mn2923_local_obs_tau1_5steps}
+sweep:
+  gp.n_observed: [30, 300]
+  gp.tau: [1.0]

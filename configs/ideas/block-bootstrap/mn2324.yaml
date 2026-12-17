@@ -1,0 +1,9 @@
+# 170 block-bootstrap (Codex 12-07e idea 2, subtree C/E, parent 047): rerun of 045's tau-ML panel (MN fit 2023 / test 2024)
+# with per-day test losses saved, for a season-stratified block bootstrap of the greedy-vs-random MSE reduction.
+# Hypotheses fixed before the runs (agent doc 075):
+#   H1 at k 10, R = 1 - MSE_greedy/MSE_random >= 2% with the 95% interval excluding 0 on >= 2/3 panels, for block lengths 7, 14 and 28.
+#   H2 block SE / IID SE >= 1.3 at L 7 on >= 2/3 panels (days are correlated: 067 lag-1 ~0.6 for anomalies).
+#   Sanity: mse_test of every design equals the 045/047 metrics (same seeds, same fit).
+base: ../common-mode-gp/tau_ml.yaml
+save_daily: true
+output: {root: results, idea: block-bootstrap, exp_name: mn2324_MN_fit2023_test2024_tauML_init0.1_k5-10_r20_daily}
