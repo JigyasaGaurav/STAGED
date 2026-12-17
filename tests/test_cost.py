@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import scipy.sparse as sp
 
-from src.analysis.cost import break_even_pool, loglog_slope, pcg_flops
+from src.analysis.cost import analyze, break_even_pool, loglog_slope, pcg_flops, to_markdown
 from src.graphs.build import build_graph, grid_graph
 from src.solvers.direct import factorize, lu_flop_counts
 
@@ -84,8 +85,6 @@ def test_analyze_costs_every_factor_method_as_direct() -> None:
     rows = {r["method"]: r for r in analyze(recs, ["g"], "nd", 11.0, "lu")}
     assert rows["mmd"]["flops_ratio_vs_direct"] == 320.0 / 120.0
     assert rows["pcg"]["flops_ratio_vs_best_direct"] == rows["pcg"]["flops"] / 120.0
-    from src.analysis.cost import analyze, to_markdown
-
     assert to_markdown(list(rows.values()), [], ["g"], "nd").count("/ 120 /") == 0
     with pytest.raises(KeyError):
         analyze(
