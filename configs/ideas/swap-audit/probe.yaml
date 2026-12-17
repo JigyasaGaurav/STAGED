@@ -1,0 +1,4 @@
+# One-seed timing probe for 074 (n 8k).
+base: conus_n8k.yaml
+seeds: [3407]
+output: {exp_name: probe_conus_n8192_audit}

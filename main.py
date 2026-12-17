@@ -21,6 +21,18 @@ def _selinv_greedy(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _swap_audit(cfg, run_dir):
+    from src.experiments.swap_audit import run
+
+    run(cfg, run_dir)
+
+
+def _swap_audit_summary(cfg, run_dir):
+    from src.analysis.swap_audit_summary import run
+
+    run(cfg, run_dir)
+
+
 def _selinv_screen(cfg, run_dir):
     from src.experiments.selinv_screen import run
 
@@ -132,6 +144,8 @@ TASKS = {
     "bucket_screen_summary": _bucket_screen_summary,
     "selinv_screen": _selinv_screen,
     "selinv_greedy": _selinv_greedy,
+    "swap_audit": _swap_audit,
+    "swap_audit_summary": _swap_audit_summary,
     "selinv_summary": _selinv_summary,
     "summarize": _summarize,
     "compare": _compare,
@@ -148,6 +162,7 @@ ANALYSIS_TASKS = {
     "bucket_screen_summary",
     "summarize",
     "selinv_summary",
+    "swap_audit_summary",
     "compare",
     "crossover",
     "sweep_slopes",

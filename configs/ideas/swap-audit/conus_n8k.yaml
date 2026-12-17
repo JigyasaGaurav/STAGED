@@ -1,0 +1,11 @@
+# 074 swap-audit (Codex 12-07e idea 1, subtree B/E, parent 073): one-swap quality audit of the 10-step
+# greedy design (all targets, tau 0.0035, P 4096, CONUS stations) by the exhaustive direct audit and by
+# 073's carried selinv brackets shifted by exact removal terms. Hypotheses fixed before the runs (agent doc 074):
+#   H1 max one-swap improvement <= 0.5% of the greedy's variance reduction F(S) in >= 8/9 runs.
+#   H2 selinv audit wall <= 2x the selinv greedy wall (audit_over_greedy) in >= 8/9 runs.
+#   H3 selinv audit max Delta and best swap equal the direct audit's, 0 bound violations, every run.
+#   H4 (descriptive) local search: how many swaps and how much F gains until 1-swap optimal (max 5 swaps).
+base: ../selinv-jit/greedy_n8k.yaml
+task: swap_audit
+output: {idea: swap-audit, exp_name: conus_n8192_tau0.0035_all_p4096_steps10_audit_bound}
+audit: {eps_rel: 0.005, max_swaps: 5}
