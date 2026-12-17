@@ -63,6 +63,12 @@ def _compare(cfg, run_dir):
     run(cfg, run_dir)
 
 
+def _tracker(cfg, run_dir):
+    from src.tracker.build import run
+
+    run(cfg, run_dir)
+
+
 def _crossover(cfg, run_dir):
     from src.analysis.crossover import run
 
@@ -201,7 +207,9 @@ def _failure_summary(cfg, run_dir):
     run(cfg, run_dir)
 
 
-TASKS = {    "failure_audit": _failure_audit,
+TASKS = {
+    "tracker": _tracker,
+    "failure_audit": _failure_audit,
     "failure_summary": _failure_summary,
     "realized_benefit": _realized_benefit,
     "heldout_temps": _heldout_temps,
@@ -212,7 +220,6 @@ TASKS = {    "failure_audit": _failure_audit,
     "realized_summary": _realized_summary,
     "gap_analysis": _gap_analysis,
     "path_analysis": _path_analysis,
-
     "global_summary": _global_summary,
     "global_bound": _global_bound,
     "acquire": _acquire,
@@ -234,7 +241,9 @@ TASKS = {    "failure_audit": _failure_audit,
     "method_ratio_summary": _method_ratio_summary,
     "edge_profile": _edge_profile,
 }
-ANALYSIS_TASKS = {    "block_bootstrap",
+ANALYSIS_TASKS = {
+    "tracker",
+    "block_bootstrap",
     "gap_analysis",
     "path_analysis",
     "failure_summary",
@@ -242,7 +251,6 @@ ANALYSIS_TASKS = {    "block_bootstrap",
     "heldout_summary",
     "split_gap_summary",
     "heldout_compare",
-
     "global_summary",
     "bucket_screen_summary",
     "summarize",

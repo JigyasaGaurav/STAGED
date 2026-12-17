@@ -1,0 +1,31 @@
+# Build the private discovery-tree page (no results run dir is created).
+#   uv run python main.py --config configs/tracker/build.yaml
+task: tracker
+project_name: STAGED
+deadline: "2026-12-16"
+today: null              # null = the build date; set YYYY-MM-DD to freeze "days left"
+# Relative to the checkout. Override docs_root when building from a separate worktree.
+docs_root: resources/docs
+nodes_dir: ${docs_root}/tree/nodes
+queue_file: ${docs_root}/ideas_queue.md
+log_file: ${docs_root}/loop_log.md
+daily_dir: ${docs_root}/daily
+checkpoint_file: ${docs_root}/checkpoint.json
+agents_dir: ${docs_root}/agents
+notes_dir: ${docs_root}/notes
+out_html: ${docs_root}/tree/site/index.html
+out_json: ${docs_root}/tree/site/state.json
+show_queue: true         # draw queued ideas as dashed ghost nodes
+ghost_parent: null       # parent of ghost nodes; null = checkpoint idea_id, else the last node
+log_limit: 40            # newest loop_log events shown in the timeline
+# Word replacements applied to every string on the page: {term: replacement}.
+# redact_file is an optional private YAML mapping of the same form, merged under `redact`.
+redact: {}
+redact_file: ${docs_root}/tree/redact.yaml
+# Password-protected copy for public hosting (homepage). Disabled while out_html is null.
+# The password comes from $TRACKER_PASSWORD or password_file (a private file, chmod 600).
+encrypted:
+  out_html: null
+  password_env: TRACKER_PASSWORD
+  password_file: ${docs_root}/tree/.tracker_password
+  iterations: 600000

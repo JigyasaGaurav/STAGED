@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Graph Gaussian field experimental design with certified greedy variance reduction"
 requires-python = ">=3.12"
 dependencies = [
+    "cryptography>=51.0.0",
     "matplotlib>=3.11.2",
     "numba>=0.68.1",
     "numpy>=2.5.5",
