@@ -1,7 +1,7 @@
 [project]
-name = "sparse"
+name = "staged"
 version = "0.1.0"
-description = "Residual-certified greedy variance reduction for Gaussian processes on graphs"
+description = "Graph Gaussian field experimental design with certified greedy variance reduction"
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=51.0.0",

@@ -14,7 +14,8 @@ function colorVars(e,d){const c=COL[d]||'proposed';e.style.setProperty('--c','va
  e.style.setProperty('--cb','var(--'+c+'-bg)')}
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 // Preferences persist per browser; storage can be unavailable (sandboxed frames), so fail quietly.
-const PREF_KEY='tracker:'+S.project;
+// Keep the existing browser preferences after the project's rename.
+const PREF_KEY='tracker:'+(S.project==='STAGED'?'Sparse':S.project);
 let pref={};try{pref=JSON.parse(localStorage.getItem(PREF_KEY)||'{}')||{}}catch(_){pref={}}
 // Capture can fail (e.g. the pointer already ended); interaction must still work without it.
 function capture(e,id){try{e.setPointerCapture(id)}catch(_){}}

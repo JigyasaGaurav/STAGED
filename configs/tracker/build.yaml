@@ -1,10 +1,11 @@
 # Build the private discovery-tree page (no results run dir is created).
 #   uv run python main.py --config configs/tracker/build.yaml
 task: tracker
-project_name: Sparse
+project_name: STAGED
 deadline: "2026-12-16"
 today: null              # null = the build date; set YYYY-MM-DD to freeze "days left"
-docs_root: /users/3/gaura012/Downloads/Sparse/resources/docs
+# Relative to the checkout. Override docs_root when building from a separate worktree.
+docs_root: resources/docs
 nodes_dir: ${docs_root}/tree/nodes
 queue_file: ${docs_root}/ideas_queue.md
 log_file: ${docs_root}/loop_log.md
